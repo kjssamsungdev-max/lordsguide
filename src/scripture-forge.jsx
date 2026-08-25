@@ -115,13 +115,84 @@ function validateIllustrations(d) {
 // ── AI call with retry ──
 const API_URL = "https://lg-api-proxy.kjssamsungdev.workers.dev";
 
+// ── Preaching Profile: single explicit side-effect boundary (set at login/settings, read by callClaude) ──
+// The moat: every AI output personalized to the pastor's real ministry context. No competitor remembers this.
+const DOCTRINE_CTX = { value: "" };
+const PROFILE_CTX = { size: "", style: "", setting: "", audience: "" };
+function setDoctrineContext(tradition) {
+  if (typeof tradition !== "string") { DOCTRINE_CTX.value = ""; return; }
+  DOCTRINE_CTX.value = tradition.slice(0, 60);
+}
+function setProfileContext(p) {
+  if (!p || typeof p !== "object") { PROFILE_CTX.size = ""; PROFILE_CTX.style = ""; PROFILE_CTX.setting = ""; PROFILE_CTX.audience = ""; return; }
+  PROFILE_CTX.size = typeof p.size === "string" ? p.size.slice(0, 30) : "";
+  PROFILE_CTX.style = typeof p.style === "string" ? p.style.slice(0, 30) : "";
+  PROFILE_CTX.setting = typeof p.setting === "string" ? p.setting.slice(0, 30) : "";
+  PROFILE_CTX.audience = typeof p.audience === "string" ? p.audience.slice(0, 60) : "";
+}
+const CONGREGATION_SIZES = [
+  { id: "", label: "Any size" },
+  { id: "house", label: "House church (under 25)" },
+  { id: "small", label: "Small church (25-100)" },
+  { id: "medium", label: "Medium church (100-350)" },
+  { id: "large", label: "Large church (350+)" },
+];
+const PREACHING_STYLES = [
+  { id: "", label: "No preference" },
+  { id: "expository", label: "Expository (verse by verse)" },
+  { id: "topical", label: "Topical" },
+  { id: "narrative", label: "Narrative / storytelling" },
+  { id: "evangelistic", label: "Evangelistic" },
+];
+const MINISTRY_SETTINGS = [
+  { id: "", label: "Any setting" },
+  { id: "urban", label: "Urban" },
+  { id: "suburban", label: "Suburban" },
+  { id: "rural", label: "Rural / village" },
+  { id: "bivocational", label: "Bivocational (I work a 2nd job)" },
+  { id: "plant", label: "Church plant" },
+  { id: "missionary", label: "Mission field" },
+];
+const TRADITIONS = [
+  { id: "", label: "No preference (broadly evangelical)" },
+  { id: "baptist", label: "Baptist" },
+  { id: "reformed", label: "Reformed / Presbyterian" },
+  { id: "pentecostal", label: "Pentecostal / Charismatic" },
+  { id: "methodist", label: "Methodist / Wesleyan" },
+  { id: "lutheran", label: "Lutheran" },
+  { id: "anglican", label: "Anglican / Episcopal" },
+  { id: "catholic", label: "Roman Catholic" },
+  { id: "orthodox", label: "Eastern Orthodox" },
+  { id: "adventist", label: "Seventh-day Adventist" },
+  { id: "nondenom", label: "Non-denominational" },
+];
+function doctrineLine() {
+  const parts = [];
+  if (DOCTRINE_CTX.value) {
+    const t = TRADITIONS.find(x => x.id === DOCTRINE_CTX.value);
+    if (t && t.id) parts.push(`The user serves in the ${t.label} tradition — keep all theology, terminology, sacraments/ordinances language, and application consistent with that tradition. Never contradict its core doctrinal distinctives.`);
+  }
+  const sz = CONGREGATION_SIZES.find(x => x.id === PROFILE_CTX.size);
+  if (sz && sz.id) parts.push(`Their congregation: ${sz.label}. Scale illustrations, application, and program suggestions to that size — never assume staff, budget, or facilities a church that size wouldn't have.`);
+  const st = PREACHING_STYLES.find(x => x.id === PROFILE_CTX.style);
+  if (st && st.id) parts.push(`Their preaching style: ${st.label}. Structure all sermon content in that style.`);
+  const se = MINISTRY_SETTINGS.find(x => x.id === PROFILE_CTX.setting);
+  if (se && se.id) {
+    parts.push(`Ministry setting: ${se.label}.`);
+    if (se.id === "bivocational") parts.push(`They have limited prep time — be maximally concise, practical, and ready-to-use.`);
+    if (se.id === "rural" || se.id === "missionary") parts.push(`Assume limited resources and internet — avoid suggesting expensive tools, paid media, or big-city amenities.`);
+  }
+  if (PROFILE_CTX.audience) parts.push(`Congregation context: ${PROFILE_CTX.audience}.`);
+  return parts.length ? " " + parts.join(" ") : "";
+}
+
 async function callClaude(sys, usr, retries = 1) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const r = await fetch(API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: API_MODEL, max_tokens: 4000, system: sys, messages: [{ role: "user", content: usr }] }),
+        body: JSON.stringify({ model: API_MODEL, max_tokens: 4000, system: sys + doctrineLine(), messages: [{ role: "user", content: usr }] }),
       });
       if (!r.ok) throw new Error(`API ${r.status}: ${r.statusText}`);
       const d = await r.json();
@@ -353,6 +424,22 @@ const UI_STRINGS = {
   id: { study: "Studi", bible: "Alkitab", sources: "Sumber", shared: "Berbagi", doc: "Dok", generate: "Buat Khotbah", welcome: "Selamat datang", signIn: "Masuk untuk memulai", offline: "Offline", prayer: "Doa", closingPrayer: "Doa Penutup" },
   am: { study: "ጥናት", bible: "መጽሐፍ ቅዱስ", sources: "ምንጮች", shared: "የተጋራ", doc: "ሰነድ", generate: "ስብከት ፍጠር", welcome: "እንኳን ደህና መጡ", signIn: "ለመጀመር ይግቡ", offline: "ከመስመር ውጪ", prayer: "ጸሎት", closingPrayer: "የመዝጊያ ጸሎት" },
 };
+
+// ── Curated Faith YouTube Channels ──
+const FAITH_CHANNELS = [
+  { name: "The Bible Project", id: "UCVfwlh9XpX2Y_tQfjeln9QA", desc: "Animated videos exploring biblical themes and books", category: "Bible Study", img: "📚" },
+  { name: "Desiring God", id: "UCnSKFmI07PiOfmFkPkEPWdQ", desc: "John Piper — sermons, interviews, devotionals", category: "Sermons", img: "✝️" },
+  { name: "Elevation Church", id: "UCivNwi_AKpDQnCOxNhHqOsA", desc: "Pastor Steven Furtick — worship and teaching", category: "Worship", img: "⛪" },
+  { name: "Hillsong Worship", id: "UC9v6fmFxJTJTBiDBVNafBqg", desc: "Official worship music channel", category: "Music", img: "🎵" },
+  { name: "David Platt", id: "UCEPjUbVLjhOvwREWmM3M8hg", desc: "Radical faith, missions, Bible teaching", category: "Teaching", img: "📖" },
+  { name: "Right Now Media", id: "UCYzJSwNv-nxV3Cf0_rCZJnw", desc: "Bible study videos for groups and individuals", category: "Bible Study", img: "🎓" },
+  { name: "Bethel Music", id: "UCuJbkPJNMoBp_alhWXLR0gw", desc: "Worship music from Bethel Church", category: "Music", img: "🎶" },
+  { name: "Mike Winger", id: "UCq-sD40zBwMzbfG2xVCxlUg", desc: "Apologetics, Bible studies, theology deep dives", category: "Apologetics", img: "🛡️" },
+  { name: "Transformation Church", id: "UCJi-FgHkRIxUFcLd_LNe13g", desc: "Pastor Michael Todd — relatable Bible teaching", category: "Sermons", img: "🔥" },
+  { name: "Priscilla Shirer", id: "UCB-tVCHy9jsxbvHvFhpljRQ", desc: "Bible teacher, author, powerful women's ministry", category: "Teaching", img: "👑" },
+  { name: "Ascension Presents", id: "UCVdGX3N-WIJ5nUvklBTGhMw", desc: "Fr. Mike Schmitz — Catholic faith explained", category: "Catholic", img: "⛪" },
+  { name: "Maverick City Music", id: "UCJwFvLBqkGOTtNTJaG7JBCQ", desc: "Modern worship — Grammy-winning gospel music", category: "Music", img: "🎤" },
+];
 const GAME_CATS = [
   { id: "heroes", icon: "⚔️", name: "Bible Heroes", desc: "Great men and women of faith" },
   { id: "books", icon: "📚", name: "Books of the Bible", desc: "How well do you know the 66?" },
@@ -382,6 +469,22 @@ const MENTOR_ROLES = [
   { id: "youth", icon: "🧑‍🤝‍🧑", title: "Youth Ministry" },
   { id: "marriage", icon: "💍", title: "Marriage & Family" },
   { id: "business", icon: "💼", title: "Faith in Business" },
+];
+
+// ── Pastor Academy: structured curriculum for the 85% of pastors worldwide with no formal training ──
+const ACADEMY_MODULES = [
+  { id: "m1", icon: "📖", title: "How to Study the Bible", desc: "Observation, interpretation, application — the inductive method", lessons: 4 },
+  { id: "m2", icon: "🧭", title: "Understanding Scripture in Context", desc: "History, culture, genre, and why context changes everything", lessons: 4 },
+  { id: "m3", icon: "✝️", title: "Core Christian Doctrine", desc: "God, Christ, Spirit, salvation, church — the essentials", lessons: 5 },
+  { id: "m4", icon: "🎤", title: "Preparing Your First Sermons", desc: "From passage to preachable message, step by step", lessons: 4 },
+  { id: "m5", icon: "🛡️", title: "Recognizing False Teaching", desc: "Prosperity gospel, syncretism, and how to guard your flock", lessons: 4 },
+  { id: "m6", icon: "❤️", title: "Pastoral Care Basics", desc: "Visiting the sick, grief, conflict, and counseling wisely", lessons: 4 },
+  { id: "m7", icon: "🙏", title: "Leading Worship & Prayer", desc: "Structuring services, public prayer, and the Lord's Supper", lessons: 3 },
+  { id: "m8", icon: "🌱", title: "Discipleship & Small Groups", desc: "Multiplying mature believers, not just attendance", lessons: 4 },
+  { id: "m9", icon: "👥", title: "Church Leadership & Governance", desc: "Elders, deacons, decisions, and healthy authority", lessons: 4 },
+  { id: "m10", icon: "🕊️", title: "Evangelism & Missions", desc: "Sharing the gospel clearly in your local context", lessons: 3 },
+  { id: "m11", icon: "⚖️", title: "Ministry Ethics & Integrity", desc: "Money, power, purity — finishing well", lessons: 3 },
+  { id: "m12", icon: "🔥", title: "Sustaining Your Own Soul", desc: "Avoiding burnout, Sabbath, and walking with God for the long haul", lessons: 4 },
 ];
 
 // ── Prayer categories & global causes ──
@@ -477,6 +580,7 @@ function AppInner() {
   const [compiledSermon, setCompiledSermon] = useState(null);
   const [showNotesPreview, setShowNotesPreview] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
   const [result, setResult] = useState(null);
   const [resultType, setResultType] = useState(null);
 
@@ -529,6 +633,10 @@ function AppInner() {
   const [mediaMode, setMediaMode] = useState("explore");
   const [mediaQuery, setMediaQuery] = useState("");
   const [mediaResult, setMediaResult] = useState(null);
+  const [ytPlayer, setYtPlayer] = useState(null); // { query, title } — inline YouTube embed
+  const [academyModule, setAcademyModule] = useState(null); // selected ACADEMY_MODULES entry
+  const [academyLesson, setAcademyLesson] = useState(null); // generated lesson JSON
+  const [academyProgress, setAcademyProgress] = useState({}); // { m1: 2, m3: 4 } lessons completed
   const [gameState, setGameState] = useState({ active: null, score: 0, qIdx: 0, answers: [], quizData: null });
   const [gameMode, setGameMode] = useState("quiz"); // "quiz" | "generator" | "sworddrill"
   const [generatedGame, setGeneratedGame] = useState(null);
@@ -596,13 +704,15 @@ function AppInner() {
       ]);
       setSermons(shSermons); setEvents(shEvents);
       setMiracleCount(shMiracles?.count || 0);
-      if (savedUser) setUser(savedUser);
+      if (savedUser) { setUser(savedUser); setDoctrineContext(savedUser.tradition || ""); setProfileContext(savedUser.profile || null); }
       // Load saved language
       const savedLang = await load("sf-lang", "en");
       if (savedLang && LANGUAGES.find(l => l.code === savedLang)) setLang(savedLang);
       // Load briefing preferences
       const savedBriefPrefs = await load("sf-briefing-prefs", null);
       if (savedBriefPrefs) setBriefingPrefs(savedBriefPrefs);
+      const savedAcademy = await load("lg-academy-progress", {});
+      if (savedAcademy && typeof savedAcademy === "object") setAcademyProgress(savedAcademy);
     })();
   }, []);
 
@@ -1336,6 +1446,31 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
   const [factbookResult, setFactbookResult] = useState(null);
   const [showReadingPlans, setShowReadingPlans] = useState(false);
 
+  // ═══ PASTOR ACADEMY: AI-taught seminary lesson (validates module + lesson bounds; validates output shape) ═══
+  const generateAcademyLesson = async (mod, lessonNum) => {
+    if (!mod || !mod.id || !ACADEMY_MODULES.find(m => m.id === mod.id)) { showToast("Invalid module"); return; }
+    if (!Number.isInteger(lessonNum) || lessonNum < 1 || lessonNum > mod.lessons) { showToast("Invalid lesson"); return; }
+    if (!(await checkAndTrack("ai"))) return;
+    setLoading("academy", true); setAcademyLesson(null); setError(null);
+    try {
+      const raw = await callClaude(
+        `You are a seminary professor teaching pastors who have NO formal theological training — many serve churches in Africa, Asia, and Latin America. Use simple, clear language. Avoid academic jargon; when a technical term is essential, define it immediately. Every claim must be grounded in Scripture. Module: "${mod.title}" (${mod.desc}). This is lesson ${lessonNum} of ${mod.lessons} — scope it to fit that position in the sequence. Return ONLY JSON: {"module":"${mod.title}","lesson_number":${lessonNum},"lesson_title":"Clear title for lesson ${lessonNum}","big_idea":"One sentence the student must remember","scripture_foundation":[{"ref":"Reference","text":"Short quote","why":"Why this verse anchors the lesson"}],"teaching":"4-6 paragraphs of warm, clear teaching a person with basic literacy can follow. Use short sentences. Use one concrete village-church example.","common_mistakes":["Mistake pastors without training often make","Second mistake"],"practice_assignment":"One concrete thing to DO this week in their real ministry","memory_verse":{"ref":"Reference","text":"Full verse"},"check_understanding":[{"q":"Question testing the big idea","a":"Model answer in 1-2 sentences"},{"q":"Second question","a":"Answer"},{"q":"Third question","a":"Answer"}],"next_lesson_preview":"One sentence on what lesson ${lessonNum + 1} covers (or 'Module complete!' if this is the last)"}`,
+        `Teach lesson ${lessonNum} of the module "${mod.title}". Remember: the student may lead a church of 40 people with only a Bible and a phone. Make every word count.`
+      );
+      const lesson = parseAIJSON(raw);
+      if (!lesson || !lesson.teaching || !lesson.big_idea) throw new Error("Lesson generation returned incomplete content — please retry");
+      setAcademyLesson(lesson);
+    } catch(e) { setError(e.message); } finally { setLoading("academy", false); }
+  };
+
+  const completeAcademyLesson = async (modId, lessonNum) => {
+    if (!modId || !Number.isInteger(lessonNum)) return;
+    const next = { ...academyProgress, [modId]: Math.max(academyProgress[modId] || 0, lessonNum) };
+    setAcademyProgress(next);
+    try { await store("lg-academy-progress", next); } catch { /* progress persists best-effort; UI state already updated */ }
+    showToast("✓ Lesson complete — well done!");
+  };
+
   const generateWellness = async (mode, query) => {
     if (!(await checkAndTrack("ai"))) return;
     setWellnessMode(mode); setWellnessResult(null); setLoading("wellness", true); setError(null);
@@ -1731,12 +1866,81 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
             </div>
             <div style={{ display: "flex", gap: 6 }}>
               {docBlocks.length > 0 && screen !== "document" && <button onClick={() => setScreen("document")} aria-label={`Document with ${docBlocks.length} blocks`} style={{ background: `${C.green}10`, border: `1px solid ${C.green}25`, color: C.green, padding: "5px 12px", borderRadius: 8, fontSize: 11, cursor: "pointer", fontFamily: sans, fontWeight: 600 }}>📄 {docBlocks.length}</button>}
+              {user && <button onClick={() => setShowProfile(true)} aria-label="My Ministry Profile" title="AI personalizes to your ministry" style={{ background: user.tradition || user.profile?.size ? `${C.gold}10` : C.surface, border: `1px solid ${user.tradition || user.profile?.size ? C.gold + "40" : C.border}`, color: user.tradition || user.profile?.size ? C.gold : C.dim, padding: "5px 10px", borderRadius: 8, fontSize: 10, cursor: "pointer", fontFamily: sans }}>⛪ My Ministry</button>}
               {user && <button onClick={logout} aria-label="Sign out" style={{ background: C.surface, border: `1px solid ${C.border}`, color: C.dim, padding: "5px 10px", borderRadius: 8, fontSize: 10, cursor: "pointer", fontFamily: sans }}>Sign out</button>}
               <button onClick={endSession} aria-label="End session with prayer" style={{ background: `${C.purple}08`, border: `1px solid ${C.purple}20`, color: C.purple, padding: "5px 10px", borderRadius: 8, fontSize: 11, cursor: "pointer", fontFamily: sans }}>🙏</button>
               <button onClick={() => setScreen("landing")} aria-label="Home" style={{ background: `${C.gold}08`, border: `1px solid ${C.gold}20`, color: C.gold, padding: "5px 10px", borderRadius: 8, fontSize: 13, cursor: "pointer" }}>✝</button>
             </div>
           </div>
         </header>
+      )}
+
+      {/* ═══ GLOBAL YOUTUBE PLAYER — works from every tab ═══ */}
+      {ytPlayer && (
+        <div role="dialog" aria-label="Video player" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 340, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }} onClick={e => { if (e.target === e.currentTarget) setYtPlayer(null); }}>
+          <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, width: "100%", maxWidth: 560, overflow: "hidden" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: "#FF000010" }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>▶ {ytPlayer.title}</span>
+              <button onClick={() => setYtPlayer(null)} aria-label="Close player" style={{ background: "none", border: "none", fontSize: 16, color: C.dim, cursor: "pointer", flexShrink: 0 }}>✕</button>
+            </div>
+            {ytPlayer.channelId ? (
+              <iframe
+                width="100%" height="300"
+                src={`https://www.youtube.com/embed/videoseries?list=UU${ytPlayer.channelId.slice(2)}`}
+                frameBorder="0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                style={{ display: "block", background: "#000" }}
+                title={ytPlayer.title}
+              />
+            ) : (
+              <div style={{ padding: 20, textAlign: "center" }}>
+                <div style={{ fontSize: 36, marginBottom: 8 }}>▶️</div>
+                <p style={{ fontSize: 13, color: C.text, margin: "0 0 12px" }}>Watch "{ytPlayer.title}" on YouTube</p>
+                <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(ytPlayer.query)}`} target="_blank" rel="noopener" onClick={() => setYtPlayer(null)} style={{ display: "inline-block", background: "#FF0000", color: "#fff", padding: "10px 24px", borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: "none" }}>▶ Open on YouTube</a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ═══ MY MINISTRY PROFILE — the personalization moat ═══ */}
+      {showProfile && user && (
+        <div role="dialog" aria-label="My Ministry Profile" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 320, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={e => { if (e.target === e.currentTarget) setShowProfile(false); }}>
+          <div style={{ background: C.card, border: `1px solid ${C.gold}30`, borderRadius: 16, padding: 20, width: "100%", maxWidth: 420, maxHeight: "85vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+              <h2 style={{ fontSize: 17, fontWeight: 700, color: C.goldL, margin: 0 }}>⛪ My Ministry</h2>
+              <button onClick={() => setShowProfile(false)} aria-label="Close" style={{ background: "none", border: "none", fontSize: 16, color: C.dim, cursor: "pointer" }}>✕</button>
+            </div>
+            <p style={{ fontSize: 11, color: C.dim, margin: "0 0 12px", lineHeight: 1.5 }}>Every sermon, study, game, and plan is shaped to YOUR ministry. Set it once — the AI remembers.</p>
+
+            <div style={secH}>Theological tradition</div>
+            <select value={user.tradition || ""} onChange={e => { const u = { ...user, tradition: e.target.value }; setUser(u); store("sf-user", u); setDoctrineContext(e.target.value); }} aria-label="Theological tradition" style={{ ...inputS, marginBottom: 10, cursor: "pointer" }}>
+              {TRADITIONS.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+
+            <div style={secH}>Congregation size</div>
+            <select value={user.profile?.size || ""} onChange={e => { const u = { ...user, profile: { ...(user.profile || {}), size: e.target.value } }; setUser(u); store("sf-user", u); setProfileContext(u.profile); }} aria-label="Congregation size" style={{ ...inputS, marginBottom: 10, cursor: "pointer" }}>
+              {CONGREGATION_SIZES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+
+            <div style={secH}>Preaching style</div>
+            <select value={user.profile?.style || ""} onChange={e => { const u = { ...user, profile: { ...(user.profile || {}), style: e.target.value } }; setUser(u); store("sf-user", u); setProfileContext(u.profile); }} aria-label="Preaching style" style={{ ...inputS, marginBottom: 10, cursor: "pointer" }}>
+              {PREACHING_STYLES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+
+            <div style={secH}>Ministry setting</div>
+            <select value={user.profile?.setting || ""} onChange={e => { const u = { ...user, profile: { ...(user.profile || {}), setting: e.target.value } }; setUser(u); store("sf-user", u); setProfileContext(u.profile); }} aria-label="Ministry setting" style={{ ...inputS, marginBottom: 10, cursor: "pointer" }}>
+              {MINISTRY_SETTINGS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+
+            <div style={secH}>About your congregation <span style={{ fontWeight: 400, color: C.dim }}>(optional)</span></div>
+            <input value={user.profile?.audience || ""} onChange={e => { const u = { ...user, profile: { ...(user.profile || {}), audience: e.target.value } }; setUser(u); store("sf-user", u); setProfileContext(u.profile); }} placeholder="e.g. mostly young families, fishing village, OFW families..." maxLength={60} aria-label="About your congregation" style={{ ...inputS, marginBottom: 14, fontSize: 11 }} />
+
+            <button onClick={() => { setShowProfile(false); showToast("✓ AI now personalizes to your ministry"); }} style={{ width: "100%", padding: 12, background: `linear-gradient(135deg, ${C.gold}, #a0832e)`, border: "none", borderRadius: 10, color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>Save My Ministry</button>
+            <p style={{ fontSize: 9, color: C.dim, textAlign: "center", margin: "8px 0 0" }}>Stored on your device. Applied to every AI generation.</p>
+          </div>
+        </div>
       )}
 
       {/* ═══ MAIN ═══ */}
@@ -2209,6 +2413,18 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
             <div style={{ animation: "fadeUp 0.3s ease" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
                 <h2 style={{ fontSize: 16, fontWeight: 600, color: C.goldL, margin: 0 }}>📄 Sermon Notes ({docBlocks.length})</h2>
+                {docBlocks.length > 0 && <button onClick={() => {
+                  // Client-side integrity report: classify blocks by origin, no AI call needed
+                  const aiTypes = ["sermon","topical","snippet","compiled"];
+                  const aiBlocks = docBlocks.filter(b => aiTypes.includes(b.type) && b.label !== "My Note");
+                  const myBlocks = docBlocks.filter(b => !aiTypes.includes(b.type) || b.label === "My Note");
+                  const total = docBlocks.length;
+                  if (total === 0) { showToast("No content yet"); return; }
+                  const aiPct = Math.round((aiBlocks.length / total) * 100);
+                  const report = `SERMON PREPARATION TRANSPARENCY REPORT\n${docTitle || "Untitled"} — ${new Date().toLocaleDateString()}\n\nTotal content blocks: ${total}\nAI-assisted research blocks: ${aiBlocks.length} (${aiPct}%)\nPersonal notes & edits: ${myBlocks.length} (${100-aiPct}%)\n\nHOW AI WAS USED\nAI served as a research assistant for: ${[...new Set(aiBlocks.map(b => b.label.split(":")[0]))].slice(0,8).join(", ") || "none"}.\nAll theological judgment, application to this congregation, prayer, and final wording remain the pastor's own work.\n\nSUGGESTED DISCLOSURE (if asked)\n"I use AI the way pastors have always used commentaries and concordances — as a research tool. The study, prayer, discernment, and message are mine, prepared before God for this congregation."\n\n— Generated by LordsGuide Integrity Report`;
+                  addToDoc("note", "Integrity Report", report);
+                  showToast("✓ Transparency report added to your document");
+                }} aria-label="Generate AI transparency report" title="Answer the 'did AI write this?' question with integrity" style={{ background: C.surface, border: `1px solid ${C.blue}35`, color: C.blue, padding: "6px 10px", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: mono }}>🛡️ Integrity</button>}
                 {docBlocks.length > 0 && <button onClick={exportDoc} aria-label="Export document" style={{ background: `linear-gradient(135deg, ${C.gold}, #a0832e)`, border: "none", color: "#fff", padding: "6px 14px", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: mono }}>📋 Export</button>}
               </div>
               <input value={docTitle} onChange={e => setDocTitle(e.target.value)} placeholder={`Study: ${passage}`} aria-label="Document title" style={{ ...inputS, fontSize: 16, fontWeight: 600, color: C.goldL, marginBottom: 10 }} />
@@ -2314,7 +2530,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                   <div style={{ marginBottom: 12 }}>
                     <div style={{ fontSize: 10, color: C.gold, fontWeight: 700, fontFamily: mono, textTransform: "uppercase", letterSpacing: 1, marginBottom: 5 }}>Worship & Study</div>
                     <div style={{ display: "flex", gap: 5, marginBottom: 8, overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
-                      {[{id:"prayer",icon:"🙏",l:"Prayer"},{id:"sermons",icon:"🎤",l:"Sermons"},{id:"songs",icon:"🎵",l:"Music"},{id:"illustrations",icon:"💡",l:"Illustr."},{id:"media",icon:"🎬",l:"Media & Learn"}].map(t => (
+                      {[{id:"academy",icon:"🎓",l:"Academy"},{id:"prayer",icon:"🙏",l:"Prayer"},{id:"sermons",icon:"🎤",l:"Sermons"},{id:"songs",icon:"🎵",l:"Music"},{id:"illustrations",icon:"💡",l:"Illustr."},{id:"media",icon:"🎬",l:"Media & Learn"}].map(t => (
                         <button key={t.id} role="tab" aria-selected={hubTab===t.id} onClick={() => setHubTab(t.id)} style={{ padding: "6px 12px", background: hubTab===t.id?`${C.gold}15`:C.card, border: hubTab===t.id?`1px solid ${C.gold}35`:`1px solid ${C.border}`, borderRadius: 20, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0, display: "flex", alignItems: "center", gap: 3 }}>
                           <span style={{ fontSize: 13 }}>{t.icon}</span><span style={{ fontSize: 10, fontWeight: hubTab===t.id?700:400, color: hubTab===t.id?C.goldL:C.dim }}>{t.l}</span>
                         </button>
@@ -2526,6 +2742,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                                 <div style={{ fontSize: 10, color: C.dim }}>{song.artist} • {song.moment}</div>
                               </div>
                               <a href={`https://open.spotify.com/search/${encodeURIComponent(song.title + ' ' + song.artist)}`} target="_blank" rel="noopener" style={{ background: "#1DB954", color: "#fff", padding: "4px 8px", borderRadius: 12, fontSize: 9, fontWeight: 700, textDecoration: "none" }}>▶ Spotify</a>
+                              <button onClick={() => setYtPlayer({ query: song.title + ' ' + song.artist + ' worship', title: song.title })} style={{ background: "#FF0000", color: "#fff", padding: "4px 8px", borderRadius: 12, fontSize: 9, fontWeight: 700, border: "none", cursor: "pointer" }}>▶ YouTube</button>
                             </div>
                             <p style={{ fontSize: 10, color: C.gold, margin: "4px 0 0", fontStyle: "italic" }}>📖 {song.scripture_connection}</p>
                             {song.key && <span style={{ fontSize: 9, color: C.dim, fontFamily: mono }}>Key: {song.key} • Tempo: {song.tempo}</span>}
@@ -2561,7 +2778,10 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                               <div style={{ fontSize: 10, color: C.dim }}>{rec.genre} • {rec.mood}</div>
                               <p style={{ fontSize: 10, color: C.gold, margin: "2px 0 0", fontStyle: "italic" }}>📖 {rec.scripture_vibe}</p>
                             </div>
-                            <a href={`https://open.spotify.com/search/${encodeURIComponent(rec.song + ' ' + rec.artist)}`} target="_blank" rel="noopener" style={{ background: "#1DB954", color: "#fff", padding: "6px 10px", borderRadius: 16, fontSize: 10, fontWeight: 700, textDecoration: "none", flexShrink: 0 }}>▶</a>
+                            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                              <a href={`https://open.spotify.com/search/${encodeURIComponent(rec.song + ' ' + rec.artist)}`} target="_blank" rel="noopener" style={{ background: "#1DB954", color: "#fff", padding: "6px 8px", borderRadius: 16, fontSize: 9, fontWeight: 700, textDecoration: "none" }}>▶</a>
+                              <button onClick={() => setYtPlayer({ query: rec.song + ' ' + rec.artist + ' worship', title: rec.song })} style={{ background: "#FF0000", color: "#fff", padding: "6px 8px", borderRadius: 16, fontSize: 9, fontWeight: 700, border: "none", cursor: "pointer" }}>▶</button>
+                            </div>
                           </div>
                         ))}
                         {discoverResult.playlist_idea && <div style={{ ...cardS, background: `${C.purple}06` }}><span style={{ fontSize: 9, color: C.purple, fontWeight: 700, fontFamily: mono }}>PLAYLIST IDEA</span><p style={{ fontSize: 12, color: C.text, margin: "2px 0 0" }}>{discoverResult.playlist_idea}</p></div>}
@@ -2597,6 +2817,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
 
                     <div style={{ display: "flex", gap: 5, marginBottom: 10 }}>
                       {[
+                        { id: "channels", icon: "📺", label: "Faith Channels" },
                         { id: "explore", icon: "🎥", label: "Watch & Learn" },
                         { id: "tour", icon: "🌍", label: "Virtual Tour" },
                         { id: "course", icon: "🎓", label: "Mini Course" },
@@ -2609,7 +2830,33 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                       ))}
                     </div>
 
-                    <div style={{ marginBottom: 10 }}>
+                    {/* (YouTube player is a global modal — see app root) */}
+
+                    {/* ── CURATED FAITH CHANNELS ── */}
+                    {mediaMode === "channels" && <>
+                      <div style={{ fontSize: 10, color: C.blue, fontWeight: 700, fontFamily: mono, marginBottom: 6 }}>📺 FAITH CHANNELS — Tap to watch</div>
+                      {["Bible Study","Sermons","Music","Teaching","Worship","Apologetics","Catholic"].map(cat => {
+                        const channels = FAITH_CHANNELS.filter(c => c.category === cat);
+                        if (!channels.length) return null;
+                        return <div key={cat}>
+                          <div style={{ fontSize: 9, color: C.dim, fontWeight: 700, fontFamily: mono, marginTop: 8, marginBottom: 4 }}>{cat.toUpperCase()}</div>
+                          {channels.map((ch, i) => (
+                            <div key={i} style={{ ...cardS, display: "flex", gap: 10, alignItems: "center", cursor: "pointer" }}
+                              onClick={() => setYtPlayer({ channelId: ch.id, query: ch.name, title: ch.name })}>
+                              <div style={{ fontSize: 24, flexShrink: 0 }}>{ch.img}</div>
+                              <div style={{ flex: 1 }}>
+                                <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{ch.name}</div>
+                                <div style={{ fontSize: 10, color: C.dim }}>{ch.desc}</div>
+                              </div>
+                              <div style={{ background: "#FF0000", color: "#fff", padding: "6px 10px", borderRadius: 8, fontSize: 9, fontWeight: 700, flexShrink: 0 }}>▶ Watch</div>
+                            </div>
+                          ))}
+                        </div>;
+                      })}
+                    </>}
+
+                    {/* AI search — hide for channels mode */}
+                    {mediaMode !== "channels" && <div style={{ marginBottom: 10 }}>
                       {/* Per-mode preset chips */}
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 3, marginBottom: 4 }}>
                         {(mediaMode === "explore" ? ["Revelation","Paul's Journeys","Archaeology","Early Church","Dead Sea Scrolls","Creation","Exodus"]
@@ -2624,7 +2871,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                       <button onClick={() => generateMedia(mediaMode, mediaQuery)} disabled={isLoading("media")||!mediaQuery.trim()} style={{ width: "100%", padding: 10, background: isLoading("media")?C.card:`linear-gradient(135deg, ${C.blue}, #1e4f7a)`, border: "none", borderRadius: 8, color: isLoading("media")?C.dim:"#fff", fontSize: 13, fontWeight: 700, cursor: isLoading("media")?"default":"pointer" }}>
                         {isLoading("media") ? "⏳ Loading..." : mediaMode === "explore" ? "🎥 Find Media" : mediaMode === "tour" ? "🌍 Start Tour" : mediaMode === "course" ? "🎓 Build Course" : "📊 Plan Visuals"}
                       </button>
-                    </div>
+                    </div>}
 
                     {/* EXPLORE results */}
                     {mediaResult && mediaMode === "explore" && <div>
@@ -2633,7 +2880,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                         {mediaResult.documentaries.map((d,i) => (
                           <div key={i} style={{ ...cardS, display: "flex", gap: 8, alignItems: "center" }}>
                             <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{d.title}</div><div style={{ fontSize: 10, color: C.dim }}>{d.creator} • {d.year} • {d.duration}</div><p style={{ fontSize: 11, color: C.text, margin: "2px 0", lineHeight: 1.4 }}>{d.description}</p><span style={{ fontSize: 9, color: C.gold }}>📖 {d.scripture_connection}</span></div>
-                            <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(d.url_hint)}`} target="_blank" rel="noopener" style={{ background: "#FF0000", color: "#fff", padding: "6px 8px", borderRadius: 8, fontSize: 9, fontWeight: 700, textDecoration: "none", flexShrink: 0 }}>▶ YT</a>
+                            <button onClick={() => setYtPlayer({ query: d.url_hint, title: d.title })} style={{ background: "#FF0000", color: "#fff", padding: "6px 8px", borderRadius: 8, fontSize: 9, fontWeight: 700, border: "none", cursor: "pointer", flexShrink: 0 }}>▶ Watch</button>
                           </div>
                         ))}
                       </>}
@@ -2643,7 +2890,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                           <div key={i} style={{ ...cardS }}>
                             <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{ch.name}</div>
                             <div style={{ fontSize: 10, color: C.dim }}>{ch.subscribers} subscribers • {ch.focus}</div>
-                            <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(ch.name + ' ' + ch.best_video)}`} target="_blank" rel="noopener" style={{ fontSize: 11, color: C.blue, textDecoration: "underline" }}>▶ Watch: {ch.best_video}</a>
+                            <button onClick={() => setYtPlayer({ query: ch.name + ' ' + ch.best_video, title: ch.best_video })} style={{ background: "none", border: "none", fontSize: 11, color: C.blue, textDecoration: "underline", cursor: "pointer", padding: 0, fontFamily: font }}>▶ Watch: {ch.best_video}</button>
                           </div>
                         ))}
                       </>}
@@ -2689,7 +2936,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                           <p style={{ fontSize: 12, color: C.text, margin: "4px 0", lineHeight: 1.6, whiteSpace: "pre-line" }}>{lesson.content}</p>
                           <div style={{ marginTop: 4 }}><span style={{ fontSize: 9, color: C.gold, fontWeight: 700, fontFamily: mono }}>DISCUSS</span>{lesson.discussion_questions?.map((q,j) => <p key={j} style={{ fontSize: 10, color: C.text, margin: "2px 0" }}>💬 {q}</p>)}</div>
                           <p style={{ fontSize: 10, color: C.green, marginTop: 4 }}>✅ Do: {lesson.practical_application}</p>
-                          {lesson.video_suggestion && <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(lesson.video_suggestion)}`} target="_blank" rel="noopener" style={{ fontSize: 10, color: C.blue, textDecoration: "underline" }}>▶ Watch: {lesson.video_suggestion}</a>}
+                          {lesson.video_suggestion && <button onClick={() => setYtPlayer({ query: lesson.video_suggestion, title: lesson.video_suggestion })} style={{ background: "none", border: "none", fontSize: 10, color: C.blue, textDecoration: "underline", cursor: "pointer", padding: 0, fontFamily: font }}>▶ Watch: {lesson.video_suggestion}</button>}
                         </div>
                       ))}
                       {mediaResult.final_project && <div style={{ background: `${C.gold}06`, borderRadius: 8, padding: 10, marginTop: 6 }}><span style={{ fontSize: 9, color: C.gold, fontWeight: 700, fontFamily: mono }}>FINAL PROJECT</span><p style={{ fontSize: 12, color: C.text, margin: "2px 0 0" }}>{mediaResult.final_project}</p></div>}
@@ -3144,7 +3391,113 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                   {hubTab === "charity" && CHARITY_CAUSES.map(c => {const pct=Math.round((Math.random()*c.goal*0.7)/c.goal*100);return <div key={c.id} style={cardS}><div style={{ display: "flex", gap: 8 }}><div style={{ fontSize: 24, flexShrink: 0 }}>{c.icon}</div><div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{c.name}</div><p style={{ fontSize: 11, color: C.dim, margin: "2px 0 6px" }}>{c.desc}</p><div style={{ width: "100%", height: 6, background: C.border, borderRadius: 3 }}><div style={{ width: `${pct}%`, height: "100%", background: c.color, borderRadius: 3 }}/></div><div style={{ fontSize: 9, color: C.dim, fontFamily: mono, marginTop: 2 }}>{pct}% of ${c.goal} goal</div></div></div></div>})}
 
                   {/* MENTORSHIP */}
-                  {hubTab === "mentorship" && MENTOR_ROLES.map(r => <div key={r.id} style={{ ...cardS, display: "flex", gap: 8, alignItems: "center" }}><div style={{ fontSize: 24 }}>{r.icon}</div><div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{r.title}</div></div>)}
+                  {hubTab === "academy" && <>
+                    <div style={{ textAlign: "center", marginBottom: 10 }}>
+                      <div style={{ fontSize: 28, marginBottom: 4 }}>🎓</div>
+                      <h3 style={{ fontSize: 17, fontWeight: 700, color: C.goldL, margin: "0 0 2px" }}>Pastor Academy</h3>
+                      <p style={{ fontSize: 11, color: C.dim, margin: 0 }}>Seminary-level training, free, in your pocket. Built for the 85% of pastors worldwide with no formal training.</p>
+                      {(() => { const done = Object.values(academyProgress).reduce((a,b)=>a+b,0); const total = ACADEMY_MODULES.reduce((a,m)=>a+m.lessons,0); return done > 0 ? <div style={{ marginTop: 6 }}><div style={{ height: 6, background: C.surface, borderRadius: 3, overflow: "hidden" }}><div style={{ width: `${Math.min(100,(done/total)*100)}%`, height: "100%", background: `linear-gradient(90deg, ${C.gold}, ${C.goldL})`, borderRadius: 3 }} /></div><div style={{ fontSize: 9, color: C.gold, fontFamily: mono, marginTop: 2 }}>{done}/{total} lessons complete</div></div> : null; })()}
+                    </div>
+
+                    {/* Module list (when no module open) */}
+                    {!academyModule && ACADEMY_MODULES.map((m, idx) => {
+                      const done = academyProgress[m.id] || 0;
+                      const complete = done >= m.lessons;
+                      return (
+                        <button key={m.id} onClick={() => { setAcademyModule(m); setAcademyLesson(null); }} style={{ ...cardS, display: "flex", gap: 10, alignItems: "center", cursor: "pointer", width: "100%", textAlign: "left", background: C.card, border: `1px solid ${complete ? C.green : C.border}` }}>
+                          <div style={{ fontSize: 22, flexShrink: 0 }}>{complete ? "✅" : m.icon}</div>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{idx+1}. {m.title}</div>
+                            <div style={{ fontSize: 10, color: C.dim }}>{m.desc}</div>
+                          </div>
+                          <div style={{ fontSize: 9, color: done > 0 ? C.gold : C.dim, fontFamily: mono, flexShrink: 0 }}>{done}/{m.lessons}</div>
+                        </button>
+                      );
+                    })}
+
+                    {/* Module open: lesson picker */}
+                    {academyModule && !academyLesson && <>
+                      <button onClick={() => { setAcademyModule(null); setAcademyLesson(null); }} style={{ background: "none", border: "none", color: C.gold, fontSize: 12, cursor: "pointer", padding: "0 0 8px", fontFamily: font }}>← All modules</button>
+                      <div style={{ ...cardS, borderLeft: `3px solid ${C.gold}` }}>
+                        <div style={{ fontSize: 16, fontWeight: 700, color: C.goldL }}>{academyModule.icon} {academyModule.title}</div>
+                        <p style={{ fontSize: 11, color: C.dim, margin: "2px 0 8px" }}>{academyModule.desc}</p>
+                        {Array.from({ length: academyModule.lessons }, (_, i) => i + 1).map(n => {
+                          const done = (academyProgress[academyModule.id] || 0) >= n;
+                          const unlocked = n === 1 || (academyProgress[academyModule.id] || 0) >= n - 1;
+                          return (
+                            <button key={n} disabled={!unlocked || isLoading("academy")} onClick={() => generateAcademyLesson(academyModule, n)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: 10, marginBottom: 4, background: done ? `${C.green}08` : unlocked ? C.surface : C.bg, border: `1px solid ${done ? C.green : C.border}`, borderRadius: 8, cursor: unlocked ? "pointer" : "default", opacity: unlocked ? 1 : 0.5, textAlign: "left" }}>
+                              <span style={{ fontSize: 14 }}>{done ? "✅" : unlocked ? "📖" : "🔒"}</span>
+                              <span style={{ fontSize: 12, fontWeight: 600, color: C.text, flex: 1 }}>Lesson {n}</span>
+                              {unlocked && !done && <span style={{ fontSize: 9, color: C.gold, fontFamily: mono }}>{isLoading("academy") ? "⏳" : "Start →"}</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>}
+
+                    {/* Lesson view */}
+                    {academyModule && academyLesson && <>
+                      <button onClick={() => setAcademyLesson(null)} style={{ background: "none", border: "none", color: C.gold, fontSize: 12, cursor: "pointer", padding: "0 0 8px", fontFamily: font }}>← {academyModule.title}</button>
+                      <div style={{ ...cardS, borderLeft: `3px solid ${C.gold}` }}>
+                        <div style={{ fontSize: 10, color: C.dim, fontFamily: mono }}>LESSON {academyLesson.lesson_number} OF {academyModule.lessons}</div>
+                        <div style={{ fontSize: 17, fontWeight: 700, color: C.goldL, margin: "2px 0 6px" }}>{academyLesson.lesson_title}</div>
+                        <div style={{ background: `${C.gold}0a`, borderRadius: 8, padding: 10, marginBottom: 8 }}>
+                          <span style={{ fontSize: 9, color: C.gold, fontWeight: 700, fontFamily: mono }}>BIG IDEA</span>
+                          <p style={{ fontSize: 13, color: C.text, margin: "2px 0 0", fontWeight: 600 }}>{academyLesson.big_idea}</p>
+                        </div>
+                        {academyLesson.scripture_foundation?.map((s,i) => <div key={i} style={{ background: C.surface, borderRadius: 6, padding: 8, marginBottom: 4 }}><span style={{ fontSize: 10, color: C.gold, fontWeight: 700 }}>{s.ref}</span><p style={{ fontSize: 11, color: C.text, margin: "2px 0", fontStyle: "italic" }}>"{s.text}"</p><p style={{ fontSize: 10, color: C.dim, margin: 0 }}>{s.why}</p></div>)}
+                        <div style={{ fontSize: 13, color: C.text, lineHeight: 1.7, margin: "8px 0", whiteSpace: "pre-wrap" }}>{academyLesson.teaching}</div>
+                        {academyLesson.common_mistakes?.length > 0 && <div style={{ background: `${C.red}06`, borderRadius: 8, padding: 8, marginBottom: 6 }}><span style={{ fontSize: 9, color: C.red, fontWeight: 700, fontFamily: mono }}>⚠ COMMON MISTAKES</span>{academyLesson.common_mistakes.map((m,i) => <p key={i} style={{ fontSize: 11, color: C.text, margin: "3px 0 0" }}>• {m}</p>)}</div>}
+                        {academyLesson.memory_verse && <div style={{ background: `${C.purple}06`, borderRadius: 8, padding: 8, marginBottom: 6 }}><span style={{ fontSize: 9, color: C.purple, fontWeight: 700, fontFamily: mono }}>📌 MEMORY VERSE — {academyLesson.memory_verse.ref}</span><p style={{ fontSize: 12, color: C.text, margin: "2px 0 0", fontStyle: "italic" }}>"{academyLesson.memory_verse.text}"</p></div>}
+                        {academyLesson.practice_assignment && <div style={{ background: `${C.green}06`, borderRadius: 8, padding: 8, marginBottom: 6 }}><span style={{ fontSize: 9, color: C.green, fontWeight: 700, fontFamily: mono }}>✋ THIS WEEK'S ASSIGNMENT</span><p style={{ fontSize: 12, color: C.text, margin: "2px 0 0" }}>{academyLesson.practice_assignment}</p></div>}
+                        {academyLesson.check_understanding?.length > 0 && <details style={{ marginBottom: 8 }}><summary style={{ fontSize: 11, color: C.blue, fontWeight: 700, cursor: "pointer" }}>📝 Check your understanding ({academyLesson.check_understanding.length} questions)</summary>{academyLesson.check_understanding.map((q,i) => <div key={i} style={{ background: C.surface, borderRadius: 6, padding: 8, marginTop: 4 }}><p style={{ fontSize: 11, color: C.text, fontWeight: 600, margin: 0 }}>{i+1}. {q.q}</p><p style={{ fontSize: 10, color: C.dim, margin: "3px 0 0", fontStyle: "italic" }}>{q.a}</p></div>)}</details>}
+                        <button onClick={() => { completeAcademyLesson(academyModule.id, academyLesson.lesson_number); setAcademyLesson(null); }} style={{ width: "100%", padding: 12, background: `linear-gradient(135deg, ${C.gold}, #a0832e)`, border: "none", borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>✓ Mark Lesson Complete</button>
+                        {academyLesson.next_lesson_preview && <p style={{ fontSize: 10, color: C.dim, margin: "6px 0 0", textAlign: "center", fontStyle: "italic" }}>Next: {academyLesson.next_lesson_preview}</p>}
+                        <AIDisclaimer type="academy" />
+                      </div>
+                    </>}
+                    {isLoading("academy") && <div style={{ textAlign: "center", padding: 20, color: C.dim }}>⏳ Your professor is preparing the lesson...</div>}
+                  </>}
+
+                  {hubTab === "mentorship" && <>
+                    <div style={{ textAlign: "center", marginBottom: 10 }}>
+                      <div style={{ fontSize: 28, marginBottom: 4 }}>🤝</div>
+                      <h3 style={{ fontSize: 17, fontWeight: 700, color: C.goldL, margin: "0 0 2px" }}>Mentorship Hub</h3>
+                      <p style={{ fontSize: 11, color: C.dim, margin: 0 }}>AI-powered guidance for every ministry role</p>
+                    </div>
+                    {MENTOR_ROLES.map(r => (
+                      <button key={r.id} onClick={async () => {
+                        if (!(await checkAndTrack("ai"))) return;
+                        setLoading("mentor", true); setError(null);
+                        try {
+                          const raw = await callClaude(
+                            `You are a seasoned ${r.title} mentor with 20+ years experience. Provide practical mentorship guidance. Return ONLY JSON: {"role":"${r.title}","greeting":"Warm 1-sentence welcome","key_scriptures":[{"ref":"Scripture reference","lesson":"What this teaches about ${r.title} ministry"}],"top_3_tips":[{"tip":"Practical tip title","detail":"2-3 sentences of actionable advice","common_mistake":"What to avoid"}],"recommended_books":[{"title":"Book title","author":"Author","why":"Why this book matters"}],"weekly_practice":"One specific thing to practice this week","prayer":"A prayer for someone in ${r.title} ministry","youtube_search":"best search query to find ${r.title} training videos on YouTube"}`,
+                            `Give fresh, practical mentorship for someone serving as a ${r.title}. Be specific, warm, and Biblically grounded.`
+                          );
+                          const data = parseAIJSON(raw);
+                          setMentorForm(f => ({...f, result: data}));
+                        } catch(e) { setError(e.message); } finally { setLoading("mentor", false); }
+                      }} style={{ ...cardS, display: "flex", gap: 8, alignItems: "center", cursor: "pointer", border: `1px solid ${C.border}`, width: "100%", textAlign: "left", background: C.card }}>
+                        <div style={{ fontSize: 24 }}>{r.icon}</div>
+                        <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{r.title}</div><div style={{ fontSize: 10, color: C.dim }}>Tap for AI mentorship guidance</div></div>
+                        <span style={{ fontSize: 12, color: C.gold }}>→</span>
+                      </button>
+                    ))}
+                    {isLoading("mentor") && <div style={{ textAlign: "center", padding: 20, color: C.dim }}>⏳ Preparing mentorship guidance...</div>}
+                    {mentorForm.result && <div style={{ ...cardS, borderLeft: `3px solid ${C.gold}` }}>
+                      <div style={{ fontSize: 16, fontWeight: 700, color: C.goldL, marginBottom: 4 }}>🤝 {mentorForm.result.role}</div>
+                      <p style={{ fontSize: 12, color: C.text, fontStyle: "italic", margin: "0 0 8px" }}>{mentorForm.result.greeting}</p>
+                      {mentorForm.result.key_scriptures?.map((s,i) => <div key={i} style={{ background: `${C.gold}06`, borderRadius: 6, padding: 8, marginBottom: 4 }}><span style={{ fontSize: 10, color: C.gold, fontWeight: 700 }}>{s.ref}</span><p style={{ fontSize: 11, color: C.text, margin: "2px 0 0" }}>{s.lesson}</p></div>)}
+                      <div style={{ fontSize: 10, color: C.dim, fontWeight: 700, fontFamily: mono, marginTop: 8, marginBottom: 4 }}>TOP 3 TIPS</div>
+                      {mentorForm.result.top_3_tips?.map((t,i) => <div key={i} style={{ background: C.surface, borderRadius: 8, padding: 8, marginBottom: 6 }}><div style={{ fontSize: 12, fontWeight: 700, color: C.text }}>{i+1}. {t.tip}</div><p style={{ fontSize: 11, color: C.text, margin: "2px 0", lineHeight: 1.5 }}>{t.detail}</p><p style={{ fontSize: 10, color: C.red, margin: "2px 0" }}>⚠ Avoid: {t.common_mistake}</p></div>)}
+                      {mentorForm.result.recommended_books?.length > 0 && <><div style={{ fontSize: 10, color: C.dim, fontWeight: 700, fontFamily: mono, marginTop: 8, marginBottom: 4 }}>📚 RECOMMENDED BOOKS</div>{mentorForm.result.recommended_books.map((b,i) => <p key={i} style={{ fontSize: 11, color: C.text, margin: "2px 0" }}>📖 <strong>{b.title}</strong> by {b.author} — {b.why}</p>)}</>}
+                      {mentorForm.result.weekly_practice && <div style={{ background: `${C.green}06`, borderRadius: 6, padding: 8, marginTop: 8 }}><span style={{ fontSize: 9, color: C.green, fontWeight: 700, fontFamily: mono }}>THIS WEEK'S PRACTICE</span><p style={{ fontSize: 12, color: C.text, margin: "2px 0 0" }}>{mentorForm.result.weekly_practice}</p></div>}
+                      {mentorForm.result.prayer && <div style={{ background: `${C.purple}06`, borderRadius: 6, padding: 8, marginTop: 6 }}><span style={{ fontSize: 9, color: C.purple, fontWeight: 700, fontFamily: mono }}>PRAYER</span><p style={{ fontSize: 12, color: C.text, margin: "2px 0 0", fontStyle: "italic" }}>{mentorForm.result.prayer}</p></div>}
+                      {mentorForm.result.youtube_search && <button onClick={() => setYtPlayer({ query: mentorForm.result.youtube_search, title: mentorForm.result.role + ' Training' })} style={{ width: "100%", marginTop: 8, padding: 10, background: "#FF000010", border: "1px solid #FF000025", borderRadius: 8, color: "#FF0000", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>▶ Watch {mentorForm.result.role} Training Videos</button>}
+                      <AddBtn label={`Mentorship: ${mentorForm.result.role}`} content={`${mentorForm.result.role} Mentorship\n\n${mentorForm.result.top_3_tips?.map((t,i)=>(i+1)+'. '+t.tip+': '+t.detail).join('\n\n')}`} />
+                      <AIDisclaimer type="mentorship" />
+                    </div>}
+                  </>}
 
                   {/* FAMILY */}
                   {hubTab === "family" && <>
@@ -3203,6 +3556,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                         {wellnessResult.spiritual_symbolism && <p style={{ fontSize: 12, color: C.gold, marginTop: 6, fontStyle: "italic" }}>✝ {wellnessResult.spiritual_symbolism}</p>}
                         {wellnessResult.prayer && <div style={{ background: `${C.purple}06`, borderRadius: 6, padding: 8, marginTop: 6 }}><span style={{ fontSize: 9, color: C.purple, fontWeight: 700, fontFamily: mono }}>PRAYER</span><p style={{ fontSize: 12, color: C.text, margin: "2px 0 0", fontStyle: "italic" }}>{wellnessResult.prayer}</p></div>}
                         <AddBtn label={`Biblical Food: ${wellnessResult.food}`} content={`${wellnessResult.food}: ${wellnessResult.spiritual_symbolism}\n${wellnessResult.bible_references?.map(r=>r.ref+': '+r.context).join('\n')}`} />
+                        <button onClick={() => setYtPlayer({ query: wellnessResult.food + ' biblical health benefits', title: wellnessResult.food + ' — Biblical Health' })} style={{ width: "100%", marginTop: 6, padding: 8, background: "#FF000010", border: "1px solid #FF000025", borderRadius: 8, color: "#FF0000", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>▶ Watch: {wellnessResult.food} in the Bible</button>
                       </div>
                     )}
 
@@ -3217,6 +3571,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                         </div>
                         {wellnessResult.daily_plan?.map((d,i) => <div key={i} style={{ background: C.surface, borderRadius: 8, padding: 8, marginBottom: 6 }}><div style={{ fontSize: 12, fontWeight: 700, color: C.blue }}>{d.day}: {d.theme}</div><div style={{ fontSize: 10, color: C.gold }}>{d.scripture}</div><p style={{ fontSize: 10, color: C.text, margin: "2px 0" }}>🍽️ {d.meal_ideas}</p><p style={{ fontSize: 10, color: C.purple, margin: "2px 0", fontStyle: "italic" }}>🙏 {d.prayer_focus}</p></div>)}
                         <AddBtn label="Daniel Fast Plan" content={`${wellnessResult.fast_name} — ${wellnessResult.duration}\n${wellnessResult.scripture_basis}\n\n${wellnessResult.daily_plan?.map(d=>d.day+': '+d.theme+' ('+d.scripture+')').join('\n')}`} />
+                        <button onClick={() => setYtPlayer({ query: 'Daniel Fast guide how to', title: 'Daniel Fast Guide' })} style={{ width: "100%", marginTop: 6, padding: 8, background: "#FF000010", border: "1px solid #FF000025", borderRadius: 8, color: "#FF0000", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>▶ Watch: Daniel Fast Guide</button>
                       </div>
                     )}
 
@@ -3228,6 +3583,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
                         {wellnessResult.daily_routine && <div style={{ marginTop: 6 }}><div style={{ fontSize: 9, color: C.dim, fontWeight: 700, fontFamily: mono }}>DAILY ROUTINE</div><p style={{ fontSize: 11, color: C.text, margin: "2px 0" }}>🌅 AM: {wellnessResult.daily_routine.morning}</p><p style={{ fontSize: 11, color: C.text, margin: "2px 0" }}>☀️ PM: {wellnessResult.daily_routine.afternoon}</p><p style={{ fontSize: 11, color: C.text, margin: "2px 0" }}>🌙 Eve: {wellnessResult.daily_routine.evening}</p></div>}
                         {wellnessResult.prayer && <div style={{ background: `${C.purple}06`, borderRadius: 6, padding: 8, marginTop: 8 }}><span style={{ fontSize: 9, color: C.purple, fontWeight: 700, fontFamily: mono }}>HEALING PRAYER</span><p style={{ fontSize: 12, color: C.text, margin: "2px 0 0", fontStyle: "italic" }}>{wellnessResult.prayer}</p></div>}
                         {wellnessResult.disclaimer && <p style={{ fontSize: 9, color: C.dim, marginTop: 6 }}>⚠ {wellnessResult.disclaimer}</p>}
+                        <button onClick={() => setYtPlayer({ query: wellnessResult.concern + ' biblical natural remedies', title: 'Biblical Healing: ' + wellnessResult.concern })} style={{ width: "100%", marginTop: 6, padding: 8, background: "#FF000010", border: "1px solid #FF000025", borderRadius: 8, color: "#FF0000", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>▶ Watch: Biblical Remedies for {wellnessResult.concern}</button>
                       </div>
                     )}
 
