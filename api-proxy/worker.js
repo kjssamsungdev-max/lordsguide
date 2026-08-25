@@ -1,9 +1,13 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// LORDSGUIDE — Cloudflare Worker API Proxy
-// Keeps ANTHROPIC_API_KEY server-side. Never exposed to client.
+// LORDSGUIDE — Cloudflare Worker API Proxy v2
+// Keeps ANTHROPIC_API_KEY server-side + MONTHLY BUDGET KILL SWITCH.
 //
+// Setup (one-time):
+//   npx wrangler kv namespace create USAGE_KV
+//   → paste the returned id into wrangler.toml kv_namespaces binding
 // Deploy: cd api-proxy && npx wrangler deploy
-// Set secret: npx wrangler secret put ANTHROPIC_API_KEY
+// Secret: npx wrangler secret put ANTHROPIC_API_KEY
+// Budget: set MONTHLY_CALL_CAP var in wrangler.toml (default 3000)
 // ═══════════════════════════════════════════════════════════════════════════
 
 const ALLOWED_ORIGINS = [
@@ -17,6 +21,7 @@ const ALLOWED_ORIGINS = [
 const RATE_LIMIT_MAP = new Map();
 const RATE_LIMIT_MAX = 60;
 const RATE_LIMIT_WINDOW = 60000;
+const DEFAULT_MONTHLY_CAP = 3000; // ~$60-90 worst case at blended Haiku/Sonnet mix
 
 function checkRateLimit(ip) {
   const now = Date.now();
@@ -46,24 +51,44 @@ function corsHeaders(origin) {
   };
 }
 
+function monthKey() {
+  const d = new Date();
+  return `calls-${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+async function getMonthlyCount(env) {
+  if (!env.USAGE_KV) return 0; // KV not bound — cap disabled, fail open
+  try {
+    const v = await env.USAGE_KV.get(monthKey());
+    const n = v ? parseInt(v, 10) : 0;
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  } catch { return 0; }
+}
+
+async function incrementMonthlyCount(env, current) {
+  if (!env.USAGE_KV) return;
+  try {
+    // Approximate counter — races lose a few counts, acceptable for a budget guard.
+    // 40-day TTL: key self-cleans after month rolls over.
+    await env.USAGE_KV.put(monthKey(), String(current + 1), { expirationTtl: 3456000 });
+  } catch { /* counting failure must never block a request */ }
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     const cors = corsHeaders(origin);
 
-    // Handle preflight
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: cors });
     }
 
-    // Only POST allowed
     if (request.method !== 'POST') {
       return new Response(JSON.stringify({ error: 'Method not allowed' }), {
         status: 405, headers: { ...cors, 'Content-Type': 'application/json' },
       });
     }
 
-    // Rate limiting
     const clientIP = request.headers.get('CF-Connecting-IP') || 'unknown';
     if (!checkRateLimit(clientIP)) {
       return new Response(JSON.stringify({ error: 'Rate limit exceeded. Please wait a moment.' }), {
@@ -71,28 +96,33 @@ export default {
       });
     }
 
-    // Validate API key exists
     if (!env.ANTHROPIC_API_KEY) {
       return new Response(JSON.stringify({ error: 'API key not configured' }), {
         status: 500, headers: { ...cors, 'Content-Type': 'application/json' },
       });
     }
 
+    // ── BUDGET KILL SWITCH ──
+    const cap = parseInt(env.MONTHLY_CALL_CAP || '', 10) || DEFAULT_MONTHLY_CAP;
+    const used = await getMonthlyCount(env);
+    if (used >= cap) {
+      return new Response(JSON.stringify({
+        error: "LordsGuide has reached this month's capacity. Please try again after the 1st — Bible reading remains fully available.",
+      }), { status: 503, headers: { ...cors, 'Content-Type': 'application/json', 'Retry-After': '86400' } });
+    }
+
     try {
       const body = await request.json();
 
-      // Only allow specific models
-      const allowedModels = ['claude-sonnet-4-20250514', 'claude-haiku-4-5-20251001'];
+      const allowedModels = ['claude-sonnet-4-6', 'claude-haiku-4-5-20251001'];
       if (!allowedModels.includes(body.model)) {
         return new Response(JSON.stringify({ error: 'Invalid model' }), {
           status: 400, headers: { ...cors, 'Content-Type': 'application/json' },
         });
       }
 
-      // Cap max_tokens
       body.max_tokens = Math.min(body.max_tokens || 4000, 4096);
 
-      // Forward to Anthropic
       const anthropicResponse = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
@@ -104,6 +134,10 @@ export default {
       });
 
       const data = await anthropicResponse.json();
+
+      if (anthropicResponse.status === 200) {
+        await incrementMonthlyCount(env, used);
+      }
 
       return new Response(JSON.stringify(data), {
         status: anthropicResponse.status,

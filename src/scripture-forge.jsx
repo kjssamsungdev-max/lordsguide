@@ -26,7 +26,9 @@ class ErrorBoundary extends Component {
   }
 }
 
-const API_MODEL = "claude-sonnet-4-20250514";
+const API_MODEL = "claude-sonnet-4-6";
+const API_MODEL_FAST = "claude-haiku-4-5-20251001"; // 3x cheaper — volume features route here
+const callClaudeFast = (sys, usr, retries = 1) => callClaude(sys, usr, retries, API_MODEL_FAST);
 const MAX_CACHE = 50;
 const INPUT_LIMITS = { passage: 100, topic: 200, sermonBody: 10000, comment: 2000, songReq: 300 };
 
@@ -186,13 +188,13 @@ function doctrineLine() {
   return parts.length ? " " + parts.join(" ") : "";
 }
 
-async function callClaude(sys, usr, retries = 1) {
+async function callClaude(sys, usr, retries = 1, model = API_MODEL) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const r = await fetch(API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: API_MODEL, max_tokens: 4000, system: sys + doctrineLine(), messages: [{ role: "user", content: usr }] }),
+        body: JSON.stringify({ model, max_tokens: 4000, system: sys + doctrineLine(), messages: [{ role: "user", content: usr }] }),
       });
       if (!r.ok) throw new Error(`API ${r.status}: ${r.statusText}`);
       const d = await r.json();
@@ -336,7 +338,7 @@ const SOURCES = [
 const TOPICS = ["Marriage & Family","Suffering & Trials","Faith & Doubt","Leadership","Justice & Mercy","Prayer","Forgiveness","Identity in Christ","The Holy Spirit","Anxiety & Peace","Stewardship","Evangelism","Work & Calling","Community","End Times","Custom..."];
 const TIERS = [
   { id: "miracle", name: "The Miracle", price: "Free", desc: "For those who need it most", color: "#22c55e", features: ["AI sermon outlines (3/week)","Bible text access","Document builder","1 source type/day","Given by a brother or sister in Christ"] },
-  { id: "shepherd", name: "The Shepherd", price: "$9/mo", desc: "For pastors & study leaders", color: "#c9a84c", features: ["Unlimited AI analysis","All 6 source types","Podium/Preach mode","Clipboard export","Your purchase gifts a Miracle tier"] },
+  { id: "shepherd", name: "The Shepherd", price: "$9/mo", desc: "For pastors & study leaders", color: "#c9a84c", features: ["Generous AI fair-use (50/day)","All 6 source types","Podium/Preach mode","Clipboard export","Your purchase gifts a Miracle tier"] },
   { id: "commission", name: "The Great Commission", price: "$19/mo", desc: "For churches & teams", color: "#5b8def", features: ["Everything in Shepherd","5 team seats","Shared sermon library","Priority AI","Your purchase gifts 3 Miracle tiers"] },
 ];
 const C = {
@@ -1000,7 +1002,7 @@ function AppInner() {
     if (!(await checkAndTrack("ai"))) return;
     setWordStudy({ word, loading: true, data: null });
     try {
-      const raw = await callClaude(
+      const raw = await callClaudeFast(
         `You are a Biblical language scholar. Given a word from a Bible verse, provide its original language study. Return ONLY valid JSON: {"word":"${word}","original":"Greek or Hebrew word","transliteration":"transliterated form","strongs":"Strong's number (e.g. G26 or H430)","language":"Greek or Hebrew","definition":"concise definition","root":"root word if applicable","usage":"how it's used in this context","theological":"theological significance in 1-2 sentences","other_occurrences":["2-3 other notable verses using this word"]}`,
         `Word: "${word}"\nFrom verse: ${verseRef}\nBible version: ${bibleVersion.toUpperCase()}\nProvide the original Greek or Hebrew word study.`
       );
@@ -1132,7 +1134,7 @@ Include 5-7 songs. Mix well-known songs with hidden gems. Include artists from d
     if (!(await checkAndTrack("ai"))) return;
     setLoading("discover", true); setDiscoverResult(null);
     try {
-      const raw = await callClaude(
+      const raw = await callClaudeFast(
         `You are a Christian music curator who knows every genre — from traditional hymns to CCM, worship, gospel, Christian hip-hop, indie folk worship, Celtic Christian (like Iona Community), Christian rock, and global worship music. Recommend REAL songs and artists. Return ONLY valid JSON:
 {"mood":"${discoverQuery}","recommendations":[{"song":"Real song title","artist":"Real artist name","emoji":"🎵","genre":"Worship|Gospel|CCM|Hymn|Indie|Hip-Hop|Folk|Rock|Global","mood":"Uplifting|Contemplative|Energetic|Peaceful|Powerful|Intimate","scripture_vibe":"A verse this song echoes","why_listen":"1 sentence on why this song is special"}],"playlist_idea":"A name and description for a Spotify playlist with these songs","deep_cut":"One lesser-known artist or song most people haven't heard but should"}
 Recommend 8-10 songs. Mix mainstream and underground. Include at least one hymn, one gospel song, one modern worship song, and one unexpected pick.`,
@@ -1160,14 +1162,14 @@ Recommend 8-10 songs. Mix mainstream and underground. Include at least one hymn,
 {"sermon_topic":"${query}","title_slide":{"title":"Sermon title","subtitle":"Scripture reference","visual":"Description of ideal background image/mood","color_scheme":"Suggested colors"},"slides":[{"slide_number":1,"heading":"Slide heading","content":"Key point or verse to display","visual_note":"What image or visual to use","speaker_note":"What the preacher says during this slide"}],"video_moments":[{"moment":"Where in the sermon to play a video","suggestion":"Description of ideal video clip","youtube_search":"Search term to find it on YouTube","duration":"Suggested length"}],"closing_slide":{"text":"Call to action or prayer","visual":"Closing visual description"},"presentation_tips":"Tips for visual preaching"}`,
     };
     try {
-      const raw = await callClaude(prompts[mode] || prompts.explore, `Topic: ${sanitize(query, 300)}. Be specific with real content that actually exists. Include real YouTube channels, real documentaries, real courses.`);
+      const raw = await callClaudeFast(prompts[mode] || prompts.explore, `Topic: ${sanitize(query, 300)}. Be specific with real content that actually exists. Include real YouTube channels, real documentaries, real courses.`);
       setMediaResult(parseAIJSON(raw));
     } catch(e) { setError(e.message); } finally { setLoading("media", false); }
   };
 
   const startQuiz = async (cat) => {
     setLoading("quiz", true);
-    try { const raw = await callClaude(P.quiz, `Category: ${cat}. Fun and challenging.`); const d = parseAIJSON(raw); setGameState({ active: cat, score: 0, qIdx: 0, answers: [], quizData: d }); }
+    try { const raw = await callClaudeFast(P.quiz, `Category: ${cat}. Fun and challenging.`); const d = parseAIJSON(raw); setGameState({ active: cat, score: 0, qIdx: 0, answers: [], quizData: d }); }
     catch (e) { setError(e.message); } finally { setLoading("quiz", false); }
   };
 
@@ -1184,7 +1186,7 @@ Recommend 8-10 songs. Mix mainstream and underground. Include at least one hymn,
     setLoading("gameGen", true); setGeneratedGame(null);
     const ages = { kids: "ages 4-12", teens: "ages 13-18", adults: "adults 18+", mixed: "mixed ages (kids, teens, and adults together)" };
     try {
-      const raw = await callClaude(
+      const raw = await callClaudeFast(
         `You are an expert youth pastor and team building facilitator with 20 years of experience running church games, camps, retreats, and team building events. Generate a creative, fun ${type} game. Return ONLY valid JSON:
 {"name":"Creative game name","type":"${type}","emoji":"🎯","age_group":"${gameConfig.ageGroup}","group_size":"${gameConfig.groupSize}","space":"${gameConfig.space}","duration":"estimated time","energy_level":"Low|Medium|High","materials":["list of materials needed, or 'None' if no materials"],"scripture_tie":"A Bible verse or principle this game reinforces","setup":"How to set up the game (2-3 sentences)","rules":["Step 1: ...","Step 2: ...","Step 3: ...","Step 4: ...","Step 5: ..."],"variations":["Variation 1 for different group sizes","Variation 2 for different ages"],"debrief":["Discussion question 1 connecting game to faith","Discussion question 2","Discussion question 3"],"leader_tip":"One pro tip for the leader running this game"}`,
         `Generate a ${type} game for ${ages[gameConfig.ageGroup] || "teens"}, group size ${gameConfig.groupSize}, ${gameConfig.space} setting.${gameConfig.topic ? ` Connect to sermon topic: ${gameConfig.topic}` : ""} Make it modern, engaging, and fun — not boring or predictable. Think escape rooms, team challenges, scavenger hunts, minute-to-win-it, not just relay races.`
@@ -1225,7 +1227,7 @@ Recommend 8-10 songs. Mix mainstream and underground. Include at least one hymn,
     if (!(await checkAndTrack("ai"))) return;
     setLoading("translate", true); setError(null);
     try {
-      const raw = await callClaude(
+      const raw = await callClaudeFast(
         `You are a professional Bible translator. Translate the following sermon/study content into ${langName}. Keep the same JSON structure exactly. Return ONLY valid JSON with no markdown. Translate all text values but keep JSON keys in English.`,
         JSON.stringify(result)
       );
@@ -1288,7 +1290,7 @@ Recommend 8-10 songs. Mix mainstream and underground. Include at least one hymn,
     const interestStr = prefs.interests.length > 0 ? prefs.interests.join(", ") : "general Christian news";
     const locationStr = prefs.local ? `Local area: ${prefs.local}. Region: ${prefs.region || "not specified"}.` : "No location specified — focus on global news.";
     try {
-      const raw = await callClaude(
+      const raw = await callClaudeFast(
         `You are a Christian news curator and prayer guide. Generate a daily faith briefing. ALWAYS START with an inspiring/uplifting news story first. Then cover local, regional, and global news relevant to the Christian community. For each story, include a short prayer point. Return ONLY valid JSON:
 {"date":"Today's date","inspiring":{"headline":"...","summary":"...","source":"...","prayer":"A short prayer inspired by this good news"},"local":[{"headline":"...","summary":"...","category":"...","prayer":"..."}],"regional":[{"headline":"...","summary":"...","category":"...","prayer":"..."}],"global":[{"headline":"...","summary":"...","category":"...","prayer":"..."}],"verse_of_encouragement":{"text":"...","ref":"..."},"closing_prayer":"A prayer covering all the needs mentioned above"}
 Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, missions, revival, humanitarian, youth, science, politics, environment.`,
@@ -1386,7 +1388,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
       lesson: `You are a children's ministry leader helping kids ages ${age} apply faith to everyday life. Return ONLY JSON: {"title":"Lesson title","scenario":"A real-life situation kids face (2-3 sentences)","wrong_choice":{"action":"What most kids might do","result":"Why it doesn't work"},"wwjd":{"action":"What Jesus would do","verse":"Supporting Bible verse with reference","result":"The good outcome"},"role_play":"A fun role-play scenario for kids to practice","prayer":"A simple prayer about this situation","take_home":"One thing to remember all week"}`,
     };
     try {
-      const raw = await callClaude(prompts[mode] || prompts.story, `Generate fresh content for children ages ${age}. Make it engaging, fun, and biblically accurate.`);
+      const raw = await callClaudeFast(prompts[mode] || prompts.story, `Generate fresh content for children ages ${age}. Make it engaging, fun, and biblically accurate.`);
       setKidsResult(parseAIJSON(raw));
     } catch(e) { setError(e.message); } finally { setLoading("kids", false); }
   };
@@ -1419,7 +1421,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
       identity: `You are a youth pastor helping teens 13-18 understand their identity in Christ. Combat the lies of social media and comparison culture with Biblical truth. Return ONLY JSON: {"title":"Identity Truth","lie":"The lie the world tells teens (1 sentence)","truth":"What God says instead","scriptures":[{"ref":"...","text":"...","what_it_means":"In plain teen language"}],"story":"A brief relatable scenario where this truth matters","affirmation":"An 'I am' declaration based on Scripture","mirror_exercise":"A practical exercise: look in the mirror and say/do this","mentor_prompt":"A question to discuss with your mentor"}`,
     };
     try {
-      const raw = await callClaude(prompts[mode] || prompts.devotion, `Generate fresh, authentic content for Christian teens. Be real. No church-speak.`);
+      const raw = await callClaudeFast(prompts[mode] || prompts.devotion, `Generate fresh, authentic content for Christian teens. Be real. No church-speak.`);
       setTeenResult(parseAIJSON(raw));
     } catch(e) { setError(e.message); } finally { setLoading("teen", false); }
   };
@@ -1453,7 +1455,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
     if (!(await checkAndTrack("ai"))) return;
     setLoading("academy", true); setAcademyLesson(null); setError(null);
     try {
-      const raw = await callClaude(
+      const raw = await callClaudeFast(
         `You are a seminary professor teaching pastors who have NO formal theological training — many serve churches in Africa, Asia, and Latin America. Use simple, clear language. Avoid academic jargon; when a technical term is essential, define it immediately. Every claim must be grounded in Scripture. Module: "${mod.title}" (${mod.desc}). This is lesson ${lessonNum} of ${mod.lessons} — scope it to fit that position in the sequence. Return ONLY JSON: {"module":"${mod.title}","lesson_number":${lessonNum},"lesson_title":"Clear title for lesson ${lessonNum}","big_idea":"One sentence the student must remember","scripture_foundation":[{"ref":"Reference","text":"Short quote","why":"Why this verse anchors the lesson"}],"teaching":"4-6 paragraphs of warm, clear teaching a person with basic literacy can follow. Use short sentences. Use one concrete village-church example.","common_mistakes":["Mistake pastors without training often make","Second mistake"],"practice_assignment":"One concrete thing to DO this week in their real ministry","memory_verse":{"ref":"Reference","text":"Full verse"},"check_understanding":[{"q":"Question testing the big idea","a":"Model answer in 1-2 sentences"},{"q":"Second question","a":"Answer"},{"q":"Third question","a":"Answer"}],"next_lesson_preview":"One sentence on what lesson ${lessonNum + 1} covers (or 'Module complete!' if this is the last)"}`,
         `Teach lesson ${lessonNum} of the module "${mod.title}". Remember: the student may lead a church of 40 people with only a Bible and a phone. Make every word count.`
       );
@@ -1488,7 +1490,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
       "wellness-prayer": `You are a prayer guide specializing in physical, mental, and spiritual wellness. Write a guided wellness prayer for ${query || 'healing and renewal'}. Return ONLY JSON: {"title":"Prayer title","occasion":"${query || 'healing and renewal'}","opening":{"text":"Opening prayer (2-3 sentences)","posture":"Suggested physical posture (e.g. hands open, kneeling, walking)"},"body_scan":{"instruction":"Guide the person to notice their body — tension, pain, tiredness","prayer":"Prayer releasing physical burdens to God"},"mind_clearing":{"instruction":"Guide the person to notice anxious thoughts","prayer":"Prayer for mental peace, referencing Philippians 4:6-7"},"spirit_filling":{"instruction":"Guide the person to invite the Holy Spirit","prayer":"Prayer for spiritual renewal and strength"},"scripture_declarations":[{"verse":"Isaiah 53:5","declaration":"By His stripes I am healed"},{"verse":"Psalm 103:2-3","declaration":"He forgives all my sins and heals all my diseases"},{"verse":"3 John 1:2","declaration":"I prosper and am in health, even as my soul prospers"}],"closing":"Closing prayer with thanksgiving","wellness_action":"One physical wellness action to take after praying"}`,
     };
     try {
-      const raw = await callClaude(prompts[mode] || prompts["body-temple"], `Generate fresh, practical, Biblically-grounded content about: ${query || "wellness and health"}. Be warm, encouraging, and specific.`);
+      const raw = await callClaudeFast(prompts[mode] || prompts["body-temple"], `Generate fresh, practical, Biblically-grounded content about: ${query || "wellness and health"}. Be warm, encouraging, and specific.`);
       setWellnessResult(parseAIJSON(raw));
     } catch(e) { setError(e.message); } finally { setLoading("wellness", false); }
   };
@@ -1559,7 +1561,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
     if (!(await checkAndTrack("ai"))) return;
     setLoading("factbook", true); setFactbookResult(null);
     try {
-      const raw = await callClaude(
+      const raw = await callClaudeFast(
         `You are a Biblical encyclopedia. Given a person, place, thing, or concept from the Bible, provide a comprehensive factbook entry. Return ONLY valid JSON:
 {"term":"${term}","type":"person|place|thing|concept|event","emoji":"relevant emoji","summary":"2-3 sentence overview","details":{"also_known_as":"Other names or titles","era":"Time period","significance":"Why this matters in Biblical narrative"},"key_scriptures":[{"ref":"Reference","context":"How this term appears here"}],"timeline":[{"event":"What happened","when":"Approximate date or period"}],"connections":[{"related":"Related person/place/thing","relationship":"How they're connected"}],"did_you_know":"One surprising fact most people don't know","sermon_angle":"How a preacher might use this in a sermon","prayer":"A prayer inspired by this person/place/concept"}`,
         `Provide a factbook entry for: ${sanitize(term, 200)}. Be historically accurate and Biblically grounded.`

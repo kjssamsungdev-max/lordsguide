@@ -15,5 +15,13 @@ account_id = "dbaac4c99956159d7594d90033b0224d"
 # The API key is set as a secret (never in this file):
 # npx wrangler secret put ANTHROPIC_API_KEY
 
+[vars]
+MONTHLY_CALL_CAP = "3000"
+
+# Monthly usage counter for the budget kill switch (env.USAGE_KV)
+[[kv_namespaces]]
+binding = "USAGE_KV"
+id = "959a910035424b02bf954aebf3e8d639"
+
 [observability]
 enabled = true
