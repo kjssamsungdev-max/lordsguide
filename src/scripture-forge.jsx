@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback, useRef, useMemo, Component } from "react";
+import {
+  MAX_CACHE, INPUT_LIMITS, TIER_LIMITS,
+  sanitize, isValidEmail, isValidPassage,
+  validateSermon, validateTopical, validateSource, validateIllustrations,
+  parseAIJSON, lruEvict,
+} from "./lib/core.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
-// LORDSGUIDE v5.1 — Production Build | Cathedral Warmth Edition
+// LORDSGUIDE v6.4.1 — Production Build | Cathedral Warmth Edition
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ── Error Boundary — prevents white screen on render errors ──
@@ -29,27 +35,7 @@ class ErrorBoundary extends Component {
 const API_MODEL = "claude-sonnet-4-6";
 const API_MODEL_FAST = "claude-haiku-4-5-20251001"; // 3x cheaper — volume features route here
 const callClaudeFast = (sys, usr, retries = 1) => callClaude(sys, usr, retries, API_MODEL_FAST);
-const MAX_CACHE = 50;
-const INPUT_LIMITS = { passage: 100, topic: 200, sermonBody: 10000, comment: 2000, songReq: 300 };
-
-// ── F7: Input sanitization ──
-function sanitize(str, maxLen) {
-  if (!str) return "";
-  return str.slice(0, maxLen).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").trim();
-}
-function isValidEmail(e) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
-}
-
-// Utilities exported for testing in deploy build (see scripture-forge.test.js)
-
-// ── F1: Tier limits & gating ──
-const TIER_LIMITS = {
-  miracle: { aiCallsPerDay: 10, sourcesPerDay: 10, podium: false, illustrations: false, songsPerDay: 1 },
-  shepherd: { aiCallsPerDay: 50, sourcesPerDay: 50, podium: true, illustrations: true, songsPerDay: 20 },
-  commission: { aiCallsPerDay: 200, sourcesPerDay: 200, podium: true, illustrations: true, songsPerDay: 100 },
-};
-
+// Shared pure helpers (sanitize, validators, tier limits, JSON parsing, LRU) live in ./lib/core.js.
 function getTodayKey() { return new Date().toISOString().slice(0, 10); }
 
 async function getUsageToday(userId) {
@@ -68,54 +54,13 @@ async function incrementUsage(userId, field) {
   return current;
 }
 
-// ── F14: Passage format validation ──
-function isValidPassage(p) {
-  if (!p || p.length < 3) return false;
-  // Accept multiple passages: "Romans 8:28, Joshua 14:6-15" or "Romans 8:28; John 3:16"
-  // Also accept just a book name like "Psalms" or "Genesis 1"
-  const parts = p.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
-  if (parts.length === 0) return false;
-  // Each part should start with a letter or digit (for books like "1 John")
-  return parts.every(part => /^(\d\s)?[A-Za-z]+/.test(part));
-}
-
-// ── F3: Schema validators ──
-function validateSermon(d) {
-  if (!d || typeof d !== "object") return { valid: false, msg: "Empty response" };
-  if (!d.title) return { valid: false, msg: "Missing sermon title" };
-  if (!d.introduction || !d.introduction.hook) return { valid: false, msg: "Missing introduction" };
-  if (!Array.isArray(d.points) || d.points.length === 0) return { valid: false, msg: "No sermon points generated" };
-  for (let i = 0; i < d.points.length; i++) {
-    if (!d.points[i].heading || !d.points[i].explanation) return { valid: false, msg: `Point ${i+1} is incomplete` };
-  }
-  if (!d.conclusion) return { valid: false, msg: "Missing conclusion" };
-  return { valid: true };
-}
-function validateTopical(d) {
-  if (!d || !d.title) return { valid: false, msg: "Missing study title" };
-  if (!Array.isArray(d.passages) || d.passages.length === 0) return { valid: false, msg: "No passages found" };
-  return { valid: true };
-}
-function validateSource(type, d) {
-  if (!d || typeof d !== "object") return { valid: false, msg: "Empty response" };
-  const checks = {
-    commentary: () => Array.isArray(d.entries) && d.entries.length > 0,
-    lexicon: () => Array.isArray(d.words) && d.words.length > 0,
-    compare: () => Array.isArray(d.translations) && d.translations.length > 0,
-    dictionary: () => Array.isArray(d.entries) && d.entries.length > 0,
-    references: () => Array.isArray(d.groups) && d.groups.length > 0,
-    devotional: () => d.theme && d.reflection,
-  };
-  if (checks[type] && !checks[type]()) return { valid: false, msg: `Incomplete ${type} data` };
-  return { valid: true };
-}
-function validateIllustrations(d) {
-  if (!d || !Array.isArray(d.illustrations) || d.illustrations.length === 0) return { valid: false, msg: "No illustrations generated" };
-  return { valid: true };
-}
-
 // ── AI call with retry ──
-const API_URL = "https://lg-api-proxy.kjssamsungdev.workers.dev";
+const API_URL = import.meta.env?.VITE_ANTHROPIC_PROXY_URL || "https://lg-api-proxy.kjssamsungdev.workers.dev";
+
+// ── Payments (Stripe worker) ──
+const PAYMENT_URL = (typeof window !== "undefined" && window.__LORDSGUIDE_PAYMENT_URL__)
+  || import.meta.env?.VITE_PAYMENT_URL
+  || "https://lg-payments.kjssamsungdev.workers.dev";
 
 // ── Preaching Profile: single explicit side-effect boundary (set at login/settings, read by callClaude) ──
 // The moat: every AI output personalized to the pastor's real ministry context. No competitor remembers this.
@@ -209,27 +154,6 @@ async function callClaude(sys, usr, retries = 1, model = API_MODEL) {
   }
 }
 
-function parseAIJSON(raw) {
-  // Step 1: Clean markdown fencing
-  let cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
-  // Step 2: Try direct parse
-  try { return JSON.parse(cleaned); } catch (e1) {
-    // Step 3: Try extracting JSON from surrounding text
-    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      try { return JSON.parse(jsonMatch[0]); } catch (e2) { /* fall through */ }
-    }
-    // Step 4: Try fixing common AI JSON errors (trailing commas, single quotes)
-    try {
-      const fixed = cleaned.replace(/,\s*}/g, "}").replace(/,\s*]/g, "]").replace(/'/g, '"');
-      const m2 = fixed.match(/\{[\s\S]*\}/);
-      if (m2) return JSON.parse(m2[0]);
-    } catch { /* fall through */ }
-    // Step 5: Give up with clear message
-    throw new Error("AI returned malformed data. Please try again — responses vary each time.");
-  }
-}
-
 // ── Bible text (free API) ──
 // ── Bible Versions — free/public domain translations ──
 const BIBLE_VERSIONS = [
@@ -256,16 +180,6 @@ async function fetchBibleText(ref, version = "kjv") {
     if (d.error) return { text: `Not found: ${ref}`, ref, verses: [], error: true, version: v.abbr };
     return { text: d.text, ref: d.reference, verses: d.verses || [], error: false, version: v.abbr };
   } catch { return { text: `Could not fetch: ${ref}. Check connection.`, ref, verses: [], error: true, version: v.abbr }; }
-}
-
-// ── F8: LRU Cache with timestamps ──
-function lruEvict(cache) {
-  const entries = Object.entries(cache);
-  if (entries.length <= MAX_CACHE) return cache;
-  entries.sort((a, b) => (a[1].lastAccessed || 0) - (b[1].lastAccessed || 0));
-  const evictCount = entries.length - MAX_CACHE;
-  const keep = Object.fromEntries(entries.slice(evictCount));
-  return keep;
 }
 
 // ── Storage helpers ──
@@ -706,7 +620,33 @@ function AppInner() {
       ]);
       setSermons(shSermons); setEvents(shEvents);
       setMiracleCount(shMiracles?.count || 0);
-      if (savedUser) { setUser(savedUser); setDoctrineContext(savedUser.tradition || ""); setProfileContext(savedUser.profile || null); }
+      if (savedUser) {
+        setUser(savedUser); setDoctrineContext(savedUser.tradition || ""); setProfileContext(savedUser.profile || null);
+        // Paid tiers are re-checked against Stripe on every load, so a cancelled or lapsed
+        // subscription drops back to the free tier instead of trusting localStorage.
+        if (savedUser.token) {
+          try {
+            const res = await fetch(PAYMENT_URL + "/status", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ token: savedUser.token }),
+            });
+            if (res.status === 401) {
+              const u = { ...savedUser, tier: "miracle", token: null };
+              setUser(u); store("sf-user", u);
+              showToast("Your subscription is no longer active");
+            } else if (res.ok) {
+              const data = await res.json().catch(() => ({}));
+              const status = data.subscription && data.subscription.status;
+              if (status && status !== "active" && status !== "trialing") {
+                const u = { ...savedUser, tier: "miracle", token: null };
+                setUser(u); store("sf-user", u);
+                showToast("Your subscription is no longer active");
+              }
+            }
+          } catch (e) { /* offline or worker unreachable — keep the cached tier until the next check */ }
+        }
+      }
       // Load saved language
       const savedLang = await load("sf-lang", "en");
       if (savedLang && LANGUAGES.find(l => l.code === savedLang)) setLang(savedLang);
@@ -769,11 +709,6 @@ function AppInner() {
     (async () => { const u = await getUsageToday(user.email); setUsage(u); })();
   }, [user?.email]);
 
-  // ── Stripe Payment URL (set via env var or default) ──
-  const PAYMENT_URL = typeof window !== 'undefined' && window.__LORDSGUIDE_PAYMENT_URL__
-    ? window.__LORDSGUIDE_PAYMENT_URL__
-    : "https://lg-payments.workers.dev";
-
   const login = async () => {
     const email = sanitize(authForm.email, 200);
     if (!email || !isValidEmail(email)) { showToast("Please enter a valid email"); return; }
@@ -789,8 +724,6 @@ function AppInner() {
               tier: authForm.tier,
               email,
               name: sanitize(authForm.name, 100) || "Beloved",
-              successUrl: window.location.origin + "?payment=success&tier=" + authForm.tier + "&email=" + encodeURIComponent(email) + "&name=" + encodeURIComponent(sanitize(authForm.name, 100) || "Beloved"),
-              cancelUrl: window.location.origin + "?payment=cancelled",
             }),
           });
           const data = await res.json();
@@ -824,32 +757,69 @@ function AppInner() {
     } catch(e) { showToast("Sign in error — please try again"); }
   };
 
-  // ── Handle Stripe return (payment=success in URL) ──
+  // ── Handle Stripe return — the tier comes from Stripe, never from the URL ──
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("payment") === "success") {
-      const tier = params.get("tier") || "shepherd";
-      const email = params.get("email") || "";
-      const name = params.get("name") || "Beloved";
-      const gifted = tier === "commission" ? 3 : 1;
-      const u = { name: decodeURIComponent(name), email: decodeURIComponent(email), tier, createdAt: new Date().toISOString() };
-      setUser(u); store("sf-user", u); setAuthScreen(null);
-      showToast(`Welcome, ${u.name}! Thank you for your gift.`);
-      // Increment miracle counter
-      sharedAtomicUpdate("sf-miracle-count", prev => ({ count: (prev?.count || 0) + gifted }), { count: 0 }).then(() => setMiracleCount(p => p + gifted));
-      // Show giver blessing modal
-      setTimeout(() => {
-        setBlessingData({ giverName: u.name, receiverCount: gifted, tier });
-        setShowBlessingModal("giver");
-      }, 2000);
-      // Clean URL
-      window.history.replaceState({}, "", window.location.pathname);
-    } else if (params.get("payment") === "cancelled") {
+    const payment = params.get("payment");
+    if (!payment) return;
+    const sessionId = params.get("session_id");
+    const cleanUrl = () => window.history.replaceState({}, "", window.location.pathname);
+
+    if (payment === "cancelled") {
       showToast("Payment cancelled — you can try again anytime");
-      window.history.replaceState({}, "", window.location.pathname);
+      cleanUrl();
+      return;
     }
+    if (payment !== "success") { cleanUrl(); return; }
+    if (!sessionId) {
+      showToast("Payment could not be confirmed — please contact support");
+      cleanUrl();
+      return;
+    }
+
+    (async () => {
+      try {
+        const res = await fetch(PAYMENT_URL + "/verify-session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.token) {
+          showToast("Payment could not be confirmed — " + (data.error || "please contact support"));
+          return;
+        }
+        const u = { name: data.name || "Beloved", email: data.email, tier: data.tier, token: data.token, createdAt: new Date().toISOString() };
+        setUser(u); store("sf-user", u); setAuthScreen(null);
+        showToast("Welcome, " + u.name + "! Thank you for your gift.");
+        const gifted = data.miraclesGifted || 1;
+        sharedAtomicUpdate("sf-miracle-count", prev => ({ count: (prev?.count || 0) + gifted }), { count: 0 }).then(() => setMiracleCount(p => p + gifted));
+        setTimeout(() => {
+          setBlessingData({ giverName: u.name, receiverCount: gifted, tier: u.tier });
+          setShowBlessingModal("giver");
+        }, 2000);
+      } catch (e) {
+        showToast("Could not confirm payment — please try again");
+      } finally {
+        cleanUrl();
+      }
+    })();
   }, []);
   const logout = () => { setUser(null); store("sf-user", null); setScreen("landing"); showToast("Signed out"); };
+
+  const openBillingPortal = async () => {
+    if (!user?.token) { showToast("No active subscription on this device"); return; }
+    try {
+      const res = await fetch(PAYMENT_URL + "/portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: user.token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.url) { window.location.href = data.url; return; }
+      showToast("Billing portal unavailable — " + (data.error || "please try again"));
+    } catch (e) { showToast("Could not reach the billing system"); }
+  };
 
   const canAccess = (feature) => {
     if (!user) return false;
@@ -1940,6 +1910,7 @@ Generate 2 local, 2 regional, and 3 global stories. Categories: persecution, mis
             <input value={user.profile?.audience || ""} onChange={e => { const u = { ...user, profile: { ...(user.profile || {}), audience: e.target.value } }; setUser(u); store("sf-user", u); setProfileContext(u.profile); }} placeholder="e.g. mostly young families, fishing village, OFW families..." maxLength={60} aria-label="About your congregation" style={{ ...inputS, marginBottom: 14, fontSize: 11 }} />
 
             <button onClick={() => { setShowProfile(false); showToast("✓ AI now personalizes to your ministry"); }} style={{ width: "100%", padding: 12, background: `linear-gradient(135deg, ${C.gold}, #a0832e)`, border: "none", borderRadius: 10, color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>Save My Ministry</button>
+            {user?.token && <button onClick={openBillingPortal} style={{ width: "100%", marginTop: 8, padding: 10, background: C.surface, border: "1px solid " + C.border, borderRadius: 10, color: C.dim, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Manage subscription</button>}
             <p style={{ fontSize: 9, color: C.dim, textAlign: "center", margin: "8px 0 0" }}>Stored on your device. Applied to every AI generation.</p>
           </div>
         </div>

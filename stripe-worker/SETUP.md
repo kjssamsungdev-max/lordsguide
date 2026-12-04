@@ -67,7 +67,7 @@ In the Stripe Dashboard:
 In your terminal:
 
 ```bash
-cd lordsguide-stripe
+cd lordsguide/stripe-worker
 npx wrangler kv namespace create LORDSGUIDE_KV
 ```
 
@@ -94,6 +94,10 @@ npx wrangler secret put STRIPE_SHEPHERD_PRICE
 
 npx wrangler secret put STRIPE_COMMISSION_PRICE
 # Paste: price_... (Commission price ID from Step 2)
+
+npx wrangler secret put TOKEN_SECRET
+# Paste a long random string, e.g. from: openssl rand -hex 32
+# REQUIRED — /verify-session, /status and /portal fail closed without it.
 ```
 
 ---
@@ -104,7 +108,7 @@ npx wrangler secret put STRIPE_COMMISSION_PRICE
 npx wrangler deploy
 ```
 
-Note the URL it prints (e.g., https://lg-payments.kevin123.workers.dev)
+Note the URL it prints — for this account it is https://lg-payments.kjssamsungdev.workers.dev
 
 ---
 
@@ -132,31 +136,33 @@ npx wrangler secret put STRIPE_WEBHOOK_SECRET
 
 ## Step 8: Connect the App to the Payment Worker
 
-In your LordsGuide app, the signup buttons need to call the payment worker.
+This is already wired up in `src/scripture-forge.jsx` — the snippet below is what it does, so you
+can confirm the worker and the app agree.
 
 When a user clicks "Shepherd $9/mo" or "Great Commission $19/mo":
 
 ```javascript
 // In the app — call when user selects a paid tier
 async function startCheckout(tier, email, name) {
-  const res = await fetch('https://lg-payments.YOUR-SUBDOMAIN.workers.dev/create-checkout', {
+  const res = await fetch(PAYMENT_URL + '/create-checkout', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      tier,        // "shepherd" or "commission"
-      email,       // user's email
-      name,        // user's name
-      successUrl: 'https://lordsguide.com?payment=success&tier=' + tier,
-      cancelUrl: 'https://lordsguide.com?payment=cancelled',
-    }),
+    body: JSON.stringify({ tier, email, name }), // no redirect URLs — the worker builds them
   });
   const { url } = await res.json();
   window.location.href = url; // Redirect to Stripe Checkout
 }
 ```
 
-After payment, Stripe redirects back to lordsguide.com with ?payment=success.
-The app detects this and shows the Viral Blessing modal.
+After payment, Stripe redirects back to `lordsguide.com/?payment=success&session_id=cs_...`.
+The app then calls `POST /verify-session` with that id. The worker asks Stripe whether the session
+is really paid, and only then returns the tier, the email and a signed access token — the tier
+never comes from the URL. The token is stored with the user and is required by `/status` and
+`/portal`, and the app re-checks the subscription on every load, so a cancelled subscription drops
+back to the free tier instead of staying paid forever.
+
+Set `VITE_PAYMENT_URL` in the Cloudflare Pages environment variables if your worker host differs
+from `https://lg-payments.kjssamsungdev.workers.dev`.
 
 ---
 
@@ -192,7 +198,7 @@ When ready for real payments:
    npx wrangler secret put STRIPE_COMMISSION_PRICE # live price_...
    ```
 6. Update webhook endpoint to use live signing secret
-7. Lock CORS in worker.js to 'https://lordsguide.com'
+7. CORS is already locked to an allowlist in worker.js — add any extra production domain to ALLOWED_ORIGINS there
 
 ---
 
@@ -215,9 +221,11 @@ Worker stores subscription in KV: sub:{email} = {tier, status, ...}
     ↓
 Worker increments miracle-count by 1 (or 3 for commission)
     ↓
-User returns to lordsguide.com?payment=success
+User returns to lordsguide.com?payment=success&session_id=cs_...
     ↓
-App detects success → shows Viral Blessing modal
+App calls /verify-session → worker confirms with Stripe → returns tier + signed token
+    ↓
+App stores the token, shows the Viral Blessing modal, and re-checks /status on every load
     ↓
 "You just blessed a pastor" → Share the Blessing
 ```
@@ -233,7 +241,7 @@ lg-payments (Cloudflare Worker) ←→ Stripe API
     ↓ Stores data
 LORDSGUIDE_KV (Cloudflare KV)
     ↑ Reads status
-lordsguide.com checks /status/:email
+lordsguide.com checks /status with its signed token
 ```
 
 Monthly cost: $0 base. Stripe takes 2.9% + $0.30 per transaction.
