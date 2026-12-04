@@ -10,6 +10,9 @@
 #    npx wrangler secret put STRIPE_WEBHOOK_SECRET
 #    npx wrangler secret put STRIPE_SHEPHERD_PRICE
 #    npx wrangler secret put STRIPE_COMMISSION_PRICE
+#    npx wrangler secret put TOKEN_SECRET   (long random string — signs the access tokens)
+#
+#    Without TOKEN_SECRET, /verify-session, /status and /portal fail closed (HTTP 500).
 #
 # 3. Deploy:
 #    npx wrangler deploy

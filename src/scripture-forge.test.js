@@ -1,12 +1,19 @@
 /**
- * SCRIPTURE FORGE — Test Suite
- * 30 tests covering all critical paths
- * 
- * Run: node scripture-forge.test.js
- * 
- * No external deps — self-contained test runner.
- * For production: migrate to jest + react-testing-library
+ * LORDSGUIDE — Test Suite
+ * 37 tests covering the pure helpers the app actually uses.
+ *
+ * Run: npm test
+ *
+ * The helpers are imported from src/lib/core.js — the same module the app imports —
+ * so these tests cannot drift away from the shipped code.
  */
+
+import {
+  MAX_CACHE, INPUT_LIMITS, TIER_LIMITS,
+  sanitize, isValidEmail, isValidPassage,
+  validateSermon, validateTopical, validateSource, validateIllustrations,
+  parseAIJSON, lruEvict,
+} from "./lib/core.js";
 
 // ═══ MINI TEST RUNNER ═══
 let passed = 0, failed = 0, total = 0;
@@ -30,106 +37,13 @@ function expect(actual) {
     toEqual(expected) { if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`); },
     toBeTruthy() { if (!actual) throw new Error(`Expected truthy, got ${JSON.stringify(actual)}`); },
     toBeFalsy() { if (actual) throw new Error(`Expected falsy, got ${JSON.stringify(actual)}`); },
-    toThrow() { /* handled by caller */ },
     toContain(sub) { if (!actual.includes(sub)) throw new Error(`Expected "${actual}" to contain "${sub}"`); },
     toBeGreaterThan(n) { if (actual <= n) throw new Error(`Expected ${actual} > ${n}`); },
     toBeLessThanOrEqual(n) { if (actual > n) throw new Error(`Expected ${actual} <= ${n}`); },
   };
 }
 
-// ═══ IMPORT FUNCTIONS (inline since we can't import JSX directly) ═══
-
-// Sanitize
-function sanitize(str, maxLen) {
-  if (!str) return "";
-  return str.slice(0, maxLen).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").trim();
-}
-
-function isValidEmail(e) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
-}
-
-function isValidPassage(p) {
-  if (!p || p.length < 3) return false;
-  return /^(\d\s)?[A-Za-z]+(\s[A-Za-z]+){0,3}\s\d+/.test(p.trim());
-}
-
-function validateSermon(d) {
-  if (!d || typeof d !== "object") return { valid: false, msg: "Empty response" };
-  if (!d.title) return { valid: false, msg: "Missing sermon title" };
-  if (!d.introduction || !d.introduction.hook) return { valid: false, msg: "Missing introduction" };
-  if (!Array.isArray(d.points) || d.points.length === 0) return { valid: false, msg: "No sermon points generated" };
-  for (let i = 0; i < d.points.length; i++) {
-    if (!d.points[i].heading || !d.points[i].explanation) return { valid: false, msg: `Point ${i+1} is incomplete` };
-  }
-  if (!d.conclusion) return { valid: false, msg: "Missing conclusion" };
-  return { valid: true };
-}
-
-function validateTopical(d) {
-  if (!d || !d.title) return { valid: false, msg: "Missing study title" };
-  if (!Array.isArray(d.passages) || d.passages.length === 0) return { valid: false, msg: "No passages found" };
-  return { valid: true };
-}
-
-function validateSource(type, d) {
-  if (!d || typeof d !== "object") return { valid: false, msg: "Empty response" };
-  const checks = {
-    commentary: () => Array.isArray(d.entries) && d.entries.length > 0,
-    lexicon: () => Array.isArray(d.words) && d.words.length > 0,
-    compare: () => Array.isArray(d.translations) && d.translations.length > 0,
-    dictionary: () => Array.isArray(d.entries) && d.entries.length > 0,
-    references: () => Array.isArray(d.groups) && d.groups.length > 0,
-    devotional: () => d.theme && d.reflection,
-  };
-  if (checks[type] && !checks[type]()) return { valid: false, msg: `Incomplete ${type} data` };
-  return { valid: true };
-}
-
-function validateIllustrations(d) {
-  if (!d || !Array.isArray(d.illustrations) || d.illustrations.length === 0) return { valid: false, msg: "No illustrations generated" };
-  return { valid: true };
-}
-
-function parseAIJSON(raw) {
-  let cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
-  try { return JSON.parse(cleaned); } catch (e1) {
-    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      try { return JSON.parse(jsonMatch[0]); } catch (e2) { /* fall through */ }
-    }
-    try {
-      const fixed = cleaned.replace(/,\s*}/g, "}").replace(/,\s*]/g, "]").replace(/'/g, '"');
-      const m2 = fixed.match(/\{[\s\S]*\}/);
-      if (m2) return JSON.parse(m2[0]);
-    } catch { /* fall through */ }
-    throw new Error("AI returned malformed data. Please try again — responses vary each time.");
-  }
-}
-
-const MAX_CACHE = 50;
-function lruEvict(cache) {
-  const entries = Object.entries(cache);
-  if (entries.length <= MAX_CACHE) return cache;
-  entries.sort((a, b) => (a[1].lastAccessed || 0) - (b[1].lastAccessed || 0));
-  const evictCount = entries.length - MAX_CACHE;
-  const keep = Object.fromEntries(entries.slice(evictCount));
-  return keep;
-}
-
-const TIER_LIMITS = {
-  miracle: { aiCallsPerDay: 3, sourcesPerDay: 1, podium: false, illustrations: false, songsPerDay: 1 },
-  shepherd: { aiCallsPerDay: 50, sourcesPerDay: 50, podium: true, illustrations: true, songsPerDay: 20 },
-  commission: { aiCallsPerDay: 200, sourcesPerDay: 200, podium: true, illustrations: true, songsPerDay: 100 },
-};
-
-const INPUT_LIMITS = { passage: 100, topic: 200, sermonBody: 10000, comment: 2000, songReq: 300 };
-
-// ═══════════════════════════════════════════════════════════════════════════
-// TEST SUITE — 30 Tests
-// ═══════════════════════════════════════════════════════════════════════════
-
-console.log("═══ SCRIPTURE FORGE TEST SUITE ═══\n");
+console.log("═══ LORDSGUIDE TEST SUITE ═══\n");
 
 // ── GROUP 1: Input Sanitization (5 tests) ──
 console.log("── Sanitization ──");
@@ -180,7 +94,7 @@ test("isValidEmail: rejects null/undefined", () => {
   expect(isValidEmail(undefined)).toBeFalsy();
 });
 
-// ── GROUP 3: Passage Validation (4 tests) ──
+// ── GROUP 3: Passage Validation (6 tests) ──
 console.log("── Passage Validation ──");
 
 test("isValidPassage: accepts standard references", () => {
@@ -189,6 +103,19 @@ test("isValidPassage: accepts standard references", () => {
   expect(isValidPassage("1 Corinthians 13")).toBeTruthy();
   expect(isValidPassage("2 Kings 5:1-14")).toBeTruthy();
   expect(isValidPassage("Song of Solomon 2")).toBeTruthy();
+  expect(isValidPassage("Psalms")).toBeTruthy();
+});
+
+test("isValidPassage: accepts the app's quick-passage chips", () => {
+  ["John 3:16", "Romans 8:28", "Psalm 23", "Phil 4:13", "Jer 29:11", "Matt 28:19",
+   "Isaiah 40:31", "Prov 3:5-6", "Gen 1:1", "Rev 21:4"].forEach((p) => {
+    expect(isValidPassage(p)).toBeTruthy();
+  });
+});
+
+test("isValidPassage: accepts multiple references", () => {
+  expect(isValidPassage("Romans 8:28, Joshua 14:6-15")).toBeTruthy();
+  expect(isValidPassage("Romans 8:28; John 3:16")).toBeTruthy();
 });
 
 test("isValidPassage: rejects garbage input", () => {
@@ -248,7 +175,7 @@ test("validateSermon: rejects empty points array", () => {
 test("validateSermon: rejects incomplete point", () => {
   const r = validateSermon({
     title: "T", introduction: { hook: "h" },
-    points: [{ heading: "P1", explanation: "E1" }, { heading: "P2" }], // P2 missing explanation
+    points: [{ heading: "P1", explanation: "E1" }, { heading: "P2" }],
     conclusion: { summary: "S" },
   });
   expect(r.valid).toBeFalsy();
@@ -292,7 +219,8 @@ test("parseAIJSON: parses clean JSON", () => {
 });
 
 test("parseAIJSON: strips markdown fencing", () => {
-  const r = parseAIJSON('```json\n{"title":"Fenced"}\n```');
+  const fence = String.fromCharCode(96, 96, 96);
+  const r = parseAIJSON(fence + 'json\n{"title":"Fenced"}\n' + fence);
   expect(r.title).toBe("Fenced");
 });
 
@@ -320,34 +248,27 @@ console.log("── LRU Cache ──");
 
 test("lruEvict: keeps cache under MAX_CACHE", () => {
   const cache = {};
-  for (let i = 0; i < 60; i++) {
-    cache[`key_${i}`] = { data: i, lastAccessed: i * 1000 };
-  }
-  const evicted = lruEvict(cache);
-  expect(Object.keys(evicted).length).toBeLessThanOrEqual(MAX_CACHE);
+  for (let i = 0; i < 60; i++) cache["key_" + i] = { data: i, lastAccessed: i * 1000 };
+  expect(Object.keys(lruEvict(cache)).length).toBeLessThanOrEqual(MAX_CACHE);
 });
 
 test("lruEvict: evicts least recently accessed", () => {
   const cache = {};
-  for (let i = 0; i < 52; i++) {
-    cache[`key_${i}`] = { data: i, lastAccessed: i === 0 ? 999999999 : i * 1000 }; // key_0 was accessed most recently
-  }
-  const evicted = lruEvict(cache);
-  // key_0 should survive (highest lastAccessed), key_1 should be evicted (lowest lastAccessed after sort)
-  expect("key_0" in evicted).toBeTruthy();
+  for (let i = 0; i < 52; i++) cache["key_" + i] = { data: i, lastAccessed: i === 0 ? 999999999 : i * 1000 };
+  expect("key_0" in lruEvict(cache)).toBeTruthy();
 });
 
 test("lruEvict: no-op when under limit", () => {
   const cache = { a: { data: 1, lastAccessed: 1 }, b: { data: 2, lastAccessed: 2 } };
-  const result = lruEvict(cache);
-  expect(Object.keys(result).length).toBe(2);
+  expect(Object.keys(lruEvict(cache)).length).toBe(2);
 });
 
 // ── GROUP 9: Tier Limits (3 tests) ──
 console.log("── Tier Limits ──");
 
 test("TIER_LIMITS: miracle has strict limits", () => {
-  expect(TIER_LIMITS.miracle.aiCallsPerDay).toBe(3);
+  expect(TIER_LIMITS.miracle.aiCallsPerDay).toBe(10);
+  expect(TIER_LIMITS.miracle.sourcesPerDay).toBe(10);
   expect(TIER_LIMITS.miracle.podium).toBeFalsy();
   expect(TIER_LIMITS.miracle.illustrations).toBeFalsy();
 });
@@ -376,12 +297,12 @@ test("validateIllustrations: rejects empty array", () => {
 
 // ═══ RESULTS ═══
 console.log("\n═══════════════════════════════════════");
-console.log(`RESULTS: ${passed}/${total} passed, ${failed} failed`);
+console.log("RESULTS: " + passed + "/" + total + " passed, " + failed + " failed");
 console.log("═══════════════════════════════════════\n");
 
-results.forEach(r => {
-  console.log(`  ${r.status} ${r.name}${r.error ? ` — ${r.error}` : ""}`);
+results.forEach((r) => {
+  console.log("  " + r.status + " " + r.name + (r.error ? " — " + r.error : ""));
 });
 
-console.log(`\n${failed === 0 ? "✅ ALL TESTS PASSED" : `❌ ${failed} TESTS FAILED`}`);
+console.log("\n" + (failed === 0 ? "✅ ALL TESTS PASSED" : "❌ " + failed + " TESTS FAILED"));
 process.exit(failed > 0 ? 1 : 0);
